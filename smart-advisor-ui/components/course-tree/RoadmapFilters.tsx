@@ -18,6 +18,7 @@ const CATEGORY_LABEL: Record<CourseCategory, string> = {
     "University Requirements": "University Req.",
     "University Elective": "University Elective",
     "College Requirements": "College Req.",
+    "Apprenticeship": "Apprenticeship",
     "Department Requirements": "Department Req.",
     "Department Elective": "Department Elective",
 };

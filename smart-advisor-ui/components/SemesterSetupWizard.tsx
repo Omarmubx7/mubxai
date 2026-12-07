@@ -7,6 +7,8 @@ import {
     CalendarDays, BookOpen, GraduationCap, User, MapPin, Sparkles
 } from "lucide-react";
 import { fetchWithRetry } from "@/lib/fetch-retry";
+import { safeStorage } from "@/lib/safe-storage";
+import { COHORT_STORAGE_KEY, curriculumFilesFor } from "@/lib/study-plan";
 import { useToast } from "./ui/Toast";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -133,13 +135,16 @@ export default function SemesterSetupWizard({ onClose, onComplete }: Readonly<Se
 
     // Load curriculum for autocomplete
     useEffect(() => {
-        fetchWithRetry("/data/curriculum.json", { retries: 2 })
-            .then(r => r.json())
-            .then((curriculum: {
+        const files = curriculumFilesFor(safeStorage.get(COHORT_STORAGE_KEY));
+        Promise.all(files.map(f => fetchWithRetry(f, { retries: 2 }).then(r => r.json())))
+            .then((curricula: Array<{
                 shared?: Record<string, Array<{ code?: string; name?: string; ch?: number }>>;
                 majors?: Record<string, Record<string, Array<{ code?: string; name?: string; ch?: number }>>>;
-            }) => {
-                setAllCurriculumCourses(extractCurriculumCourses(curriculum));
+            }>) => {
+                // Later files win for the same code (2008 plan after the legacy one).
+                const merged = new Map<string, CurriculumCourse>();
+                for (const c of curricula) for (const course of extractCurriculumCourses(c)) merged.set(course.code, course);
+                setAllCurriculumCourses(Array.from(merged.values()));
             })
             .catch(() => {/* curriculum load failure is non-fatal */});
     }, []);

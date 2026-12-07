@@ -4,6 +4,8 @@ import { saveMajor, logVisitor, createAdminLog } from '@/lib/database';
 import { getClientInfo } from '@/lib/client-info';
 import { getSession } from "@/lib/session-server";
 import { resolveAuthenticatedUser } from "@/lib/resolve-user";
+import { prisma } from "@/lib/prisma";
+import { ensure2008Progress } from "@/lib/study-plan-server";
 
 export async function POST(
     request: NextRequest,
@@ -28,6 +30,12 @@ export async function POST(
         if (!major || !major.trim()) return NextResponse.json({ error: 'Missing major' }, { status: 400 });
 
         await saveMajor(targetId, major);
+
+        // 08-and-later students: carry their progress into the new major's 2008 plan (once).
+        const profile = await prisma.studentProfile.findUnique({ where: { user_id: user.id } });
+        if (profile?.cohort === "2008") {
+            await ensure2008Progress(user.id, profile.student_id, major);
+        }
 
         createAdminLog({
             type: 'major_change',

@@ -6,6 +6,8 @@ import { buildCourseCreditMap, getCompletedEntryCode } from "@/lib/grading";
 import { computeAcademicMetrics, getJordanDayKey } from "@/lib/planner-academics";
 import curriculumData from '@/public/data/curriculum.json';
 import curriculumRulesData from '@/public/data/curriculum_rules.json';
+import { activePlan, progressKey } from "@/lib/study-plan";
+import { getPlanCurriculum, totalCreditsFor } from "@/lib/study-plan-server";
 
 // Typed shape for degree_types from curriculum_rules.json
 interface DegreeTypeEntry { major_keys: string[]; total_credits: number }
@@ -150,12 +152,14 @@ export async function GET(_req: NextRequest) {
                     where: { 
                         student_id_major: { 
                             student_id: profile.student_id,
-                            major: profile.major
+                            major: progressKey(profile.major, profile.cohort)
                         } 
                     }
                 })
                 : Promise.resolve(null),
-            getCurriculum(),
+            activePlan(profile?.major, profile?.cohort) === "2008"
+                ? Promise.resolve(getPlanCurriculum("2008"))
+                : getCurriculum(),
             getCurriculumRules(),
             prisma.calendarEvent.findMany({
                 where: {
@@ -297,6 +301,11 @@ export async function GET(_req: NextRequest) {
             }
         }
 
+        // 08-and-later students on a 2008 plan (139 CH). Legacy students are unchanged.
+        if (activePlan(profile?.major, profile?.cohort) === "2008") {
+            TOTAL_DEGREE_CH = totalCreditsFor(profile.major, profile.cohort);
+        }
+
         const currentCompletedCH = completedCredits;
         const remainingCH = Math.max(0, TOTAL_DEGREE_CH - currentCompletedCH);
         const currentTotalPoints = (cgpa * currentCompletedCH);
@@ -377,6 +386,7 @@ export async function GET(_req: NextRequest) {
                 email: user.email,
                 student_id: profile.student_id,
                 major: profile?.major || "undecided",
+                cohort: profile?.cohort ?? null,
                 role: user.role || "student"
             }
         };

@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Search, X } from "lucide-react";
 import { fetchWithRetry } from "@/lib/fetch-retry";
+import { safeStorage } from "@/lib/safe-storage";
+import { COHORT_STORAGE_KEY, curriculumFilesFor } from "@/lib/study-plan";
 import { useToast } from "../ui/Toast";
 
 interface CourseOption {
@@ -35,12 +37,13 @@ export default function AddCourseModal({ isOpen, onClose, semesterId, existingCo
 
         const loadCurriculum = async () => {
             try {
-                const res = await fetchWithRetry("/data/curriculum.json", { retries: 2 });
-                if (res.ok && isMounted) {
-                    const curriculum = await res.json() as {
+                const files = curriculumFilesFor(safeStorage.get(COHORT_STORAGE_KEY));
+                const responses = await Promise.all(files.map(f => fetchWithRetry(f, { retries: 2 })));
+                if (responses.every(r => r.ok) && isMounted) {
+                    const curricula = await Promise.all(responses.map(r => r.json())) as Array<{
                         shared?: Record<string, Array<{ code?: string; name?: string; ch?: number }>>;
                         majors?: Record<string, Record<string, Array<{ code?: string; name?: string; ch?: number }>>>;
-                    };
+                    }>;
                     const uniqueCourses = new Map<string, CourseOption>();
 
                     const processList = (list?: Array<{ code?: string; name?: string; ch?: number }>) => {
@@ -52,21 +55,24 @@ export default function AddCourseModal({ isOpen, onClose, semesterId, existingCo
                         });
                     };
 
-                    if (curriculum.shared) {
-                        processList(curriculum.shared.university_requirements);
-                        processList(curriculum.shared.college_requirements);
-                        processList(curriculum.shared.university_electives);
-                    }
+                    for (const curriculum of curricula) {
+                        if (curriculum.shared) {
+                            processList(curriculum.shared.university_requirements);
+                            processList(curriculum.shared.college_requirements);
+                            processList(curriculum.shared.university_electives);
+                        }
 
-                    if (curriculum.majors) {
-                        Object.values(curriculum.majors).forEach((m) => {
-                            processList(m.university_requirements);
-                            processList(m.college_requirements);
-                            processList(m.department_requirements);
-                            processList(m.electives);
-                            processList(m.work_market_requirements);
-                            processList(m.university_electives);
-                        });
+                        if (curriculum.majors) {
+                            Object.values(curriculum.majors).forEach((m) => {
+                                processList(m.university_requirements);
+                                processList(m.college_requirements);
+                                processList(m.department_requirements);
+                                processList(m.electives);
+                                processList(m.work_market_requirements);
+                                processList(m.university_electives);
+                                processList(m.apprenticeship_requirements);
+                            });
+                        }
                     }
                     setAvailableCourses(Array.from(uniqueCourses.values()));
                 }

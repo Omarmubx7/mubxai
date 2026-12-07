@@ -12,7 +12,7 @@ import {
 import type { Course, CourseData, CurriculumRules } from "@/types";
 import { safeStorage } from "@/lib/safe-storage";
 import { buildCourseGraph } from "@/lib/course-tree/course-graph";
-import { buildOutlineModel, layoutDependencyMap } from "@/lib/course-tree/tree-layout";
+import { buildOutlineModel } from "@/lib/course-tree/tree-layout";
 import type {
     CourseVisualState,
     OutlineYearGroup,
@@ -85,14 +85,15 @@ export default function CourseTreeView({
         [query, showCompleted]
     );
 
+    // The map keeps every course in place and has its own find-and-jump search.
+    const mapFilters = useMemo<TreeFilters>(
+        () => ({ query: "", showCompleted }),
+        [showCompleted]
+    );
+
     const outline = useMemo(
         () => buildOutlineModel(graph, filters, completedCodes),
         [graph, filters, completedCodes]
-    );
-
-    const mapLayout = useMemo(
-        () => layoutDependencyMap(graph, { completedCodes, isMobile, filters }),
-        [graph, filters, isMobile, completedCodes]
     );
 
     const filteredCount = useMemo(
@@ -155,6 +156,7 @@ export default function CourseTreeView({
                         ))}
                     </div>
 
+                    {mode === "outline" && (
                     <div className="relative order-4 w-full min-w-0 sm:order-none sm:w-auto sm:flex-1 sm:min-w-[220px]">
                         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#5a6472]" />
                         <input
@@ -176,6 +178,7 @@ export default function CourseTreeView({
                             </button>
                         )}
                     </div>
+                    )}
 
                     {mode === "outline" && (
                         <div className="flex items-center gap-1">
@@ -213,10 +216,14 @@ export default function CourseTreeView({
 
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#dde3ec]/70 pt-2 text-[9px] font-bold uppercase tracking-[0.14em] text-[#5a6472]">
                     <span className="text-[#dc4835]">{majorLabel}</span>
-                    <span>{filteredCount} courses shown</span>
+                    {mode === "outline" && <span>{filteredCount} courses shown</span>}
                     <span>{completedCount} completed</span>
                     <span className="normal-case tracking-normal text-[#92604c]">
-                        {sandboxMode ? "Plan mode: courses toggle the what-if plan" : "Prerequisites form a DAG; shared prerequisites are drawn as cross-links"}
+                        {sandboxMode
+                            ? "Plan mode: courses toggle the what-if plan"
+                            : mode === "map"
+                                ? "Columns are study years; arrows point from a prerequisite to the course it unlocks. Select a course to trace its chain."
+                                : "Courses grouped by year and requirement type."}
                     </span>
                 </div>
             </div>
@@ -238,8 +245,7 @@ export default function CourseTreeView({
             ) : (
                 <DependencyMap
                     graph={graph}
-                    layout={mapLayout}
-                    filters={filters}
+                    filters={mapFilters}
                     focusCode={focusCode}
                     completedCodes={completedCodes}
                     getCourseState={getCourseState}

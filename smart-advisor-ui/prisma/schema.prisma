@@ -31,6 +31,8 @@ model StudentProfile {
   major            String
   previous_gpa     Float?
   previous_credits Float?
+  /// Study plan generation: null = not asked yet, "legacy" = 07 and earlier, "2008" = 08 and later.
+  cohort           String?
   updated_at       BigInt
   user_id          Int    @unique
   user             User   @relation(fields: [user_id], references: [id], onDelete: Cascade)

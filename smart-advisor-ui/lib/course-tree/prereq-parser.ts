@@ -34,8 +34,27 @@ function addGate(ctx: ParseContext, gate: PrereqGateExpr): string {
  * Pull non-course requirement text out of the raw prerequisite string so the
  * remaining expression is made only of course codes, AND/OR and parentheses.
  */
+/** Course codes are 6-10 digits in the legacy catalog; the 2008 plans also use 4-digit codes (7102). */
+const COURSE_CODE = /^\d{4,10}$/;
+
+/**
+ * The 2008 plans write prerequisites as "CODE: Course Name", optionally
+ * chained ("A AND B: Name", "A OR B: Name") or followed by a credit-hour rule
+ * ("CODE: Name + 80 Credit Hours"). Course names may contain "&", "+ Lab" or
+ * parentheses, so drop each name before the boolean operators are read.
+ */
+function stripCourseTitles(input: string): string {
+    return input
+        .replace(
+            /\b(\d{4,10})\s*:\s*.*?(?=\s+(?:AND|OR)\s+\d{4,10}\b|\s*\+\s*\d+\s*(?:CREDIT|CR\b|CHS?\b|HRS?\b|HOURS?\b)|$)/gi,
+            "$1"
+        )
+        .replace(/\s*\+\s*(?=\d+\s*(?:CREDIT|CR\b|CHS?\b|HRS?\b|HOURS?\b))/gi, " AND ")
+        .replace(/\bCOMPLETION\s+OF\s+/gi, "");
+}
+
 function preprocess(raw: string, ctx: ParseContext): string {
-    let input = raw.trim();
+    let input = stripCourseTitles(raw.trim());
 
     // Remove descriptive "including" clauses: (30 hrs including ...).
     input = input.replace(/\(\s*\d+\s*(?:HRS?|HOURS?|CH|CREDITS?)\s+INCLUDING[^)]*\)/gi, " ");
@@ -64,7 +83,7 @@ function preprocess(raw: string, ctx: ParseContext): string {
 
     // Credit-hour thresholds: ">= 90 CH", ">100 Cr. Hrs.", "Passed 90 CHs", "100 hrs".
     input = input.replace(
-        /(>=\s*(\d+))|(>\s*(\d+))|(PASSED\s+(\d+))|((\d+)\s*(?:CHS?|CR\.?\s*HRS?\.?|CREDITS?|HRS?|HOURS?))/gi,
+        /(>=\s*(\d+))|(>\s*(\d+))|(PASSED\s+(\d+))|((\d+)\s*(?:CHS?|CR\.?\s*HRS?\.?|CREDITS?\s+HOURS?|CREDITS?|HRS?|HOURS?))/gi,
         (_match, _gte, gteNum, _gt, gtNum, _passed, passedNum, _plain, plainNum) => {
             const n = Number.parseInt(gteNum || gtNum || passedNum || plainNum, 10);
             if (!Number.isFinite(n)) return " ";
@@ -164,7 +183,7 @@ class PrereqParser {
         const gate = this.ctx.gates.get(token);
         if (gate) return gate;
 
-        if (/^\d{6,10}$/.test(token)) {
+        if (COURSE_CODE.test(token)) {
             return { kind: "course", code: normalizeCode(token) };
         }
 

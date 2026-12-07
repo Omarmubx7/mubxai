@@ -5,6 +5,7 @@ export type CourseCategory =
     | "University Requirements"
     | "University Elective"
     | "College Requirements"
+    | "Apprenticeship"
     | "Department Requirements"
     | "Department Elective";
 
@@ -12,6 +13,7 @@ export const CATEGORY_ORDER: CourseCategory[] = [
     "University Requirements",
     "University Elective",
     "College Requirements",
+    "Apprenticeship",
     "Department Requirements",
     "Department Elective",
 ];

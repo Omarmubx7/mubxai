@@ -27,12 +27,13 @@ export async function GET(
         const major = await loadMajor(targetId);
         const profile = await prisma.studentProfile.findUnique({
             where: { student_id: targetId },
-            select: { previous_gpa: true, previous_credits: true }
+            select: { previous_gpa: true, previous_credits: true, cohort: true }
         });
 
         return NextResponse.json({
             studentId: targetId,
             major,
+            cohort: profile?.cohort ?? null,
             previous_gpa: profile?.previous_gpa || null,
             previous_credits: profile?.previous_credits || null
         });

@@ -9,6 +9,11 @@ export const studentProfileSchema = z.object({
     previous_credits: z.number().min(0).max(200).optional().nullable(),
 });
 
+// Study plan generation (see lib/study-plan.ts)
+export const cohortSchema = z.object({
+    cohort: z.enum(["legacy", "2008"]),
+});
+
 // Study Sessions
 export const studySessionSchema = z.object({
     course_id: z.number(),

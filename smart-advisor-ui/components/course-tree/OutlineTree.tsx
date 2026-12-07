@@ -48,6 +48,12 @@ const CATEGORY_THEME: Record<CourseCategory, { color: string; bg: string; border
         border: "rgba(37,99,235,0.22)",
         icon: <BookOpen className="w-3.5 h-3.5" />,
     },
+    "Apprenticeship": {
+        color: "#0d9488",
+        bg: "rgba(13,148,136,0.07)",
+        border: "rgba(13,148,136,0.22)",
+        icon: <BookOpen className="w-3.5 h-3.5" />,
+    },
     "Department Requirements": {
         color: "#d97706",
         bg: "rgba(217,119,6,0.07)",

@@ -264,6 +264,7 @@ function StudentDashboard({
             ...data.university_requirements,
             ...(data.university_electives ?? []),
             ...data.college_requirements,
+            ...(data.apprenticeship_requirements ?? []),
             ...data.department_requirements,
             ...(data.work_market_requirements ?? []),
             ...data.electives
@@ -276,6 +277,7 @@ function StudentDashboard({
             { label: "University Requirements", courses: data.university_requirements, color: "#a78bfa", icon: <GraduationCap className="w-3.5 h-3.5" /> },
             { label: "University Elective", courses: data.university_electives ?? [], color: "#34d399", icon: <Sparkles className="w-3.5 h-3.5" />, cap: maxUniElec },
             { label: "College Requirements", courses: data.college_requirements, color: "#60a5fa", icon: <BookOpen className="w-3.5 h-3.5" /> },
+            { label: "Apprenticeship", courses: data.apprenticeship_requirements ?? [], color: "#2dd4bf", icon: <BookOpen className="w-3.5 h-3.5" /> },
             { label: "Department Requirements", courses: [...data.department_requirements, ...(data.work_market_requirements ?? [])], color: "#f59e0b", icon: <Target className="w-3.5 h-3.5" /> },
             { label: "Department Elective", courses: data.electives, color: "#f472b6", icon: <Sparkles className="w-3.5 h-3.5" />, cap: maxDeptElec },
             { label: "Pearson Progress", courses: pearsonCourses, color: "#ef4444", icon: <Award className="w-3.5 h-3.5" />, isCourseCount: true },

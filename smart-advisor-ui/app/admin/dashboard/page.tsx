@@ -77,6 +77,7 @@ interface Stats {
     thisWeekVisits: number;
     lastWeekVisits: number;
     majorCounts: Record<string, number>;
+    cohortCounts?: { '2008': number; legacy: number; unanswered: number };
     progressDistribution: Record<string, number>;
     topCourses: TopCourse[];
     trafficByDay: TrafficDay[];
@@ -517,6 +518,25 @@ function OverviewTab({ stats, majors, progress, maxProgress, maxTraffic, weekCha
                     <AreaChart data={stats.trafficByDay} maxVal={maxTraffic} />
                 )}
             </GlassCard>
+
+            {/* Study plan generation */}
+            {stats.cohortCounts && (
+                <GlassCard delay={0.12}>
+                    <CardHeader icon={<GraduationCap className="w-4 h-4" />} title="Study Plan Generation" iconColor="#dc4835" />
+                    <div className="grid grid-cols-3 gap-3 mt-4">
+                        {([
+                            ['08 and later', stats.cohortCounts['2008']],
+                            ['07 and earlier', stats.cohortCounts.legacy],
+                            ['Not answered yet', stats.cohortCounts.unanswered],
+                        ] as const).map(([label, count]) => (
+                            <div key={label} className="rounded-xl border border-[#dde3ec] bg-[#edf1f6]/50 p-4">
+                                <p className="text-2xl font-black text-[#222d32]">{count}</p>
+                                <p className="text-xs font-semibold text-[#5a6472] mt-1">{label}</p>
+                            </div>
+                        ))}
+                    </div>
+                </GlassCard>
+            )}
 
             {/* Major + Progress */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

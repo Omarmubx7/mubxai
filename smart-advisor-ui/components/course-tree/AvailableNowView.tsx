@@ -20,6 +20,7 @@ const CATEGORY_TONE: Record<CourseCategory, string> = {
     "University Requirements": "text-[#7c3aed]",
     "University Elective": "text-[#059669]",
     "College Requirements": "text-[#2563eb]",
+    "Apprenticeship": "text-[#0d9488]",
     "Department Requirements": "text-[#d97706]",
     "Department Elective": "text-[#db2777]",
 };

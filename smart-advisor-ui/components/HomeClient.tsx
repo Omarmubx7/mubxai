@@ -15,6 +15,8 @@ import { safeStorage } from "@/lib/safe-storage";
 import { fetchWithRetry, fetchJSON } from "@/lib/fetch-retry";
 import { useIsAdmin } from "@/lib/use-is-admin";
 import { isTrackerVisibleCourse } from "@/lib/constants";
+import { activePlan, COHORT_LABELS, COHORT_STORAGE_KEY, isCohort, progressKey, type Cohort } from "@/lib/study-plan";
+import CohortDialog, { NotCarriedDialog } from "@/components/CohortDialog";
 
 import type { CourseTrackerViewProps } from "@/components/CourseTrackerView";
 const StudentLogin = dynamic(() => import("@/components/StudentLogin"), { ssr: false });
@@ -42,6 +44,13 @@ export default function HomeClient() {
     const [courseNameMap, setCourseNameMap] = useState<Map<string, string>>(new Map());
     const syncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
+    // Study plan generation (null = not answered yet). See lib/study-plan.ts.
+    const [cohort, setCohort] = useState<Cohort | null>(null);
+    const [cohortDialog, setCohortDialog] = useState<"ask" | "switch" | null>(null);
+    const [cohortSaving, setCohortSaving] = useState(false);
+    const [cohortError, setCohortError] = useState<string | null>(null);
+    const [notCarried, setNotCarried] = useState<Array<{ code: string; name: string }>>([]);
+
     // ─── 1. Core Logic & Data Fetching (Defined first to avoid ReferenceErrors) ────────────────
 
     const saveProgressRemote = useCallback(async (currentProgress: Map<string, string>) => {
@@ -57,7 +66,7 @@ export default function HomeClient() {
             await fetchWithRetry(`/api/progress/${encodeURIComponent(sid)}/save`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ major: maj, completed: completedObjects }),
+                body: JSON.stringify({ major: progressKey(maj, cohort), completed: completedObjects }),
                 retries: 2
             });
             setSaveStatus("saved");
@@ -65,7 +74,7 @@ export default function HomeClient() {
             console.error("Failed to save progress", error);
             setSaveStatus(null);
         }
-    }, [studentId, session, major, courseNameMap]);
+    }, [studentId, session, major, cohort, courseNameMap]);
 
     const debouncedSave = useCallback((nextState: Map<string, string>) => {
         setSaveStatus("saving");
@@ -75,7 +84,54 @@ export default function HomeClient() {
         }, 500);
     }, [saveProgressRemote]);
 
-    const loadCourses = useCallback(async (key: MajorKey): Promise<boolean> => {
+    /** 08-and-later students: load the 2008 study plan for this major. */
+    const loadCourses2008 = useCallback(async (key: MajorKey): Promise<boolean> => {
+        try {
+            const [rulesRes, currRes] = await Promise.all([
+                fetchWithRetry("/data/curriculum_rules.json", { retries: 2 }),
+                fetchWithRetry("/data/curriculum-2008.json", { retries: 2 }),
+            ]);
+            if (!rulesRes.ok || !currRes.ok) throw new Error("Failed to load 2008 curriculum");
+
+            const legacyRules = await rulesRes.json() as CurriculumRules;
+            const plan = await currRes.json() as {
+                majors: Record<string, CourseData & { total_credits: number; max_uni_electives: number; max_dept_electives: number }>;
+                logic_rules: CurriculumRules["logic_rules"];
+            };
+            const m = plan.majors[key];
+            if (!m) return false;
+
+            setRules({
+                ...legacyRules,
+                degree_types: {
+                    plan_2008: {
+                        total_credits: m.total_credits,
+                        max_uni_electives: m.max_uni_electives,
+                        max_dept_electives: m.max_dept_electives,
+                        major_keys: [key],
+                    },
+                },
+                logic_rules: { ...legacyRules.logic_rules, ...plan.logic_rules },
+            });
+            setCourseData({
+                university_requirements: m.university_requirements,
+                college_requirements: m.college_requirements,
+                university_electives: m.university_electives,
+                apprenticeship_requirements: m.apprenticeship_requirements ?? [],
+                department_requirements: m.department_requirements,
+                electives: m.electives,
+            });
+            return true;
+        } catch (error) {
+            console.error("Failed to load 2008 courses", error);
+            setRules(null);
+            setCourseData(null);
+            return false;
+        }
+    }, []);
+
+    const loadCourses = useCallback(async (key: MajorKey, planCohort: Cohort | null): Promise<boolean> => {
+        if (activePlan(key, planCohort) === "2008") return loadCourses2008(key);
         try {
             const rulesPath = "/data/curriculum_rules.json";
             const curriculumPath = "/data/curriculum.json";
@@ -133,7 +189,7 @@ export default function HomeClient() {
             setCourseData(null);
             return false;
         }
-    }, []);
+    }, [loadCourses2008]);
 
     const loadProgress = useCallback(async (id: string, majorKey: string) => {
         try {
@@ -165,6 +221,9 @@ export default function HomeClient() {
             if (res.ok) {
                 const profile = await res.json();
                 const savedMajor = profile.major || profile.savedMajor; // Support both naming variants
+                const savedCohort: Cohort | null = isCohort(profile.cohort) ? profile.cohort : null;
+                setCohort(savedCohort);
+                if (savedCohort) { safeStorage.set(`cohort-${id}`, savedCohort); safeStorage.set(COHORT_STORAGE_KEY, savedCohort); }
                 
                 console.log("[HomeClient] Profile loaded successfully:", { 
                     sid: id, 
@@ -181,9 +240,11 @@ export default function HomeClient() {
                     // Also sync to safeStorage for immediate subsequent checks
                     safeStorage.set(`major-${id}`, savedMajor);
                     
-                    const loaded = await loadCourses(savedMajor);
-                    await loadProgress(id, savedMajor); // Pass savedMajor here
+                    const loaded = await loadCourses(savedMajor, savedCohort);
+                    await loadProgress(id, progressKey(savedMajor, savedCohort));
                     setAppState(loaded ? "course-tracker" : "major-select");
+                    // Every student is asked once which generation they are.
+                    if (loaded && !savedCohort) setCohortDialog("ask");
                 } else { 
                     setAppState("major-select"); 
                 }
@@ -247,16 +308,49 @@ export default function HomeClient() {
                     console.error("[HomeClient] Failed to save major:", res.status);
                 }
 
-                const loaded = await loadCourses(key);
+                const loaded = await loadCourses(key, cohort);
                 console.log("[HomeClient] Curriculum load result after save:", loaded);
+                await loadProgress(sid, progressKey(key, cohort));
                 setAppState(loaded ? "course-tracker" : "major-select");
+                if (loaded && !cohort) setCohortDialog("ask");
             } catch (error) {
                 console.error("[HomeClient] handleMajorSelect error:", error);
                 setAppState("major-select");
             }
         } else {
-            const loaded = await loadCourses(key);
+            const loaded = await loadCourses(key, cohort);
             setAppState(loaded ? "course-tracker" : "major-select");
+        }
+    };
+
+    const handleCohortChoose = async (next: Cohort) => {
+        const sid = studentId || session?.user?.student_id || session?.user?.email;
+        if (!sid || !major) return;
+        setCohortSaving(true);
+        setCohortError(null);
+        try {
+            const res = await fetchWithRetry("/api/student/cohort", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ cohort: next }),
+                retries: 1,
+            });
+            if (!res.ok) throw new Error(`Save failed (${res.status})`);
+            const result = await res.json() as { conversion: { notCarried: Array<{ code: string; name: string }> } | null };
+
+            if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+            setCohort(next);
+            safeStorage.set(`cohort-${sid}`, next);
+            safeStorage.set(COHORT_STORAGE_KEY, next);
+            await loadCourses(major, next);
+            await loadProgress(sid, progressKey(major, next));
+            setCohortDialog(null);
+            if (result.conversion?.notCarried?.length) setNotCarried(result.conversion.notCarried);
+        } catch (error) {
+            console.error("[HomeClient] Failed to save study plan", error);
+            setCohortError("Could not save. Please try again.");
+        } finally {
+            setCohortSaving(false);
         }
     };
 
@@ -334,18 +428,22 @@ export default function HomeClient() {
                 setStudentId(prev => prev ?? sid);
 
                 const storageMajor = safeStorage.get(`major-${sid}`) as MajorKey | null;
+                const storedCohort = safeStorage.get(`cohort-${sid}`);
+                const storageCohort: Cohort | null = isCohort(storedCohort) ? storedCohort : null;
                 
                 // If we have it in storage and haven't loaded data yet, load it
-                if (storageMajor && !courseData && (appState === "checking" || appState === "landing")) {
+                if (storageMajor && storageCohort && !courseData && (appState === "checking" || appState === "landing")) {
                     setMajor(storageMajor);
+                    setCohort(storageCohort);
+                    safeStorage.set(COHORT_STORAGE_KEY, storageCohort);
                     (async () => {
-                        const loaded = await loadCourses(storageMajor);
-                        await loadProgress(sid, storageMajor);
+                        const loaded = await loadCourses(storageMajor, storageCohort);
+                        await loadProgress(sid, progressKey(storageMajor, storageCohort));
                         setAppState(loaded ? "course-tracker" : "major-select");
                     })();
                 }
-                // If not in storage, try database recovery
-                else if (!storageMajor && (appState === "checking" || appState === "landing" || appState === "login")) {
+                // If not in storage (or the study plan is not known on this device), ask the database
+                else if ((!storageMajor || !storageCohort) && (appState === "checking" || appState === "landing" || appState === "login")) {
                     void loadProfile(sid);
                 }
             }
@@ -441,6 +539,9 @@ export default function HomeClient() {
                                                 <button type="button" onClick={() => { setAppState("course-tracker"); setProfileMenuOpen(false); }} className="block w-full text-left px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors">Course Tracker</button>
                                                 <Link href="/planner" className="block px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors" onClick={() => setProfileMenuOpen(false)}>Semester Planner</Link>
                                                 <Link href="/resources" className="block px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors" onClick={() => setProfileMenuOpen(false)}>Resources</Link>
+                                                <button type="button" onClick={() => { setCohortError(null); setCohortDialog("switch"); setProfileMenuOpen(false); }} className="block w-full text-left px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc4835]">
+                                                    Study plan: <span className="font-semibold">{cohort ? COHORT_LABELS[cohort] : "Not set"}</span>
+                                                </button>
                                                 <Link href="/planner/settings" className="block px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors" onClick={() => setProfileMenuOpen(false)}>Profile & Settings</Link>
                                                 {isAdmin && (
                                                     <Link href="/admin/dashboard" className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-[#dc4835] hover:bg-[#dc4835]/10 rounded transition-colors" onClick={() => setProfileMenuOpen(false)}>
@@ -457,6 +558,13 @@ export default function HomeClient() {
                     </header>
 
                     <main className="flex-1">
+                        {/* Mobile account strip (the desktop header is hidden on small screens) */}
+                        <div className="sm:hidden flex items-center justify-between gap-2 px-4 py-2 bg-white border-b border-[#dde3ec]">
+                            <span className="text-[11px] font-bold text-[#5a6472] uppercase tracking-widest truncate">{studentId}</span>
+                            <button type="button" onClick={() => { setCohortError(null); setCohortDialog("switch"); }} className="shrink-0 text-[11px] font-bold text-[#222d32] px-2 py-1 rounded-md bg-[#edf1f6] border border-[#dde3ec] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc4835]">
+                                Study plan: {cohort ? COHORT_LABELS[cohort] : "Not set"}
+                            </button>
+                        </div>
                         <CourseTrackerView
                             data={courseData}
                             studentId={studentId!}
@@ -475,6 +583,22 @@ export default function HomeClient() {
                         />
                     </main>
                 </div>
+            )}
+
+            {appState === "course-tracker" && cohortDialog && (
+                <CohortDialog
+                    mode={cohortDialog}
+                    current={cohort}
+                    major={major}
+                    saving={cohortSaving}
+                    error={cohortError}
+                    onChoose={handleCohortChoose}
+                    onClose={cohortDialog === "switch" ? () => setCohortDialog(null) : undefined}
+                />
+            )}
+
+            {notCarried.length > 0 && (
+                <NotCarriedDialog courses={notCarried} onClose={() => setNotCarried([])} />
             )}
 
             {appState === "course-tracker" && (!courseData || !rules) && (

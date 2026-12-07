@@ -19,6 +19,7 @@ const CATEGORY_ENTRIES: Array<[keyof CourseData, CourseCategory]> = [
     ["university_requirements", "University Requirements"],
     ["university_electives", "University Elective"],
     ["college_requirements", "College Requirements"],
+    ["apprenticeship_requirements", "Apprenticeship"],
     ["department_requirements", "Department Requirements"],
     ["electives", "Department Elective"],
     ["work_market_requirements", "Department Requirements"],

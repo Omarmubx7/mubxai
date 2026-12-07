@@ -5,6 +5,8 @@ import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/admin-auth';
 import curriculumData from '@/public/data/curriculum.json';
 import curriculumRulesData from '@/public/data/curriculum_rules.json';
+import curriculum2008Data from '@/public/data/curriculum-2008.json';
+import { PLAN_2008_SUFFIX, progressKey } from '@/lib/study-plan';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,27 +78,32 @@ async function getCourseMap(): Promise<Map<string, CourseEntry>> {
 
     const map = new Map<string, CourseEntry>();
 
-    try {
-        const json = curriculumData as any;
-
-        const extractCourses = (obj: unknown) => {
-            if (!obj || typeof obj !== 'object') return;
-            for (const [, val] of Object.entries(obj as Record<string, unknown>)) {
-                if (Array.isArray(val)) {
-                    for (const item of val) {
-                        if (item && typeof item === 'object' && 'code' in item && 'ch' in item) {
-                            const course = item as { code: string; name?: string; ch: number; level?: number };
-                            map.set(course.code, { code: course.code, name: course.name || course.code, ch: course.ch, level: course.level });
-                        }
+    const extractCourses = (obj: unknown, target: Map<string, CourseEntry>) => {
+        if (!obj || typeof obj !== 'object') return;
+        for (const [, val] of Object.entries(obj as Record<string, unknown>)) {
+            if (Array.isArray(val)) {
+                for (const item of val) {
+                    if (item && typeof item === 'object' && 'code' in item && 'ch' in item) {
+                        const course = item as { code: string; name?: string; ch: number; level?: number };
+                        target.set(course.code, { code: course.code, name: course.name || course.code, ch: course.ch, level: course.level });
                     }
-                } else if (val && typeof val === 'object') {
-                    extractCourses(val);
                 }
+            } else if (val && typeof val === 'object') {
+                extractCourses(val, target);
             }
-        };
+        }
+    };
 
-        extractCourses(json.shared);
-        extractCourses(json.majors);
+    try {
+        const json = curriculumData as { shared: unknown; majors: unknown };
+        extractCourses(json.shared, map);
+        extractCourses(json.majors, map);
+
+        // 2008 study plans: only add codes the legacy catalog does not have,
+        // so legacy entries stay exactly as before.
+        const plan2008 = new Map<string, CourseEntry>();
+        extractCourses((curriculum2008Data as { majors: unknown }).majors, plan2008);
+        for (const [code, entry] of plan2008) if (!map.has(code)) map.set(code, entry);
     } catch (e) {
         console.error('Failed to load course map for stats:', e);
     }
@@ -114,11 +121,52 @@ async function loadProgressRows(): Promise<ProgressRow[]> {
     }
 }
 
+type ProfileCohortRow = { student_id: string; major: string; cohort: string | null };
+
+async function loadProfileCohorts(): Promise<ProfileCohortRow[]> {
+    try {
+        return await prisma.studentProfile.findMany({ select: { student_id: true, major: true, cohort: true } });
+    } catch {
+        return [];
+    }
+}
+
+/**
+ * A student can have both a 07-and-earlier and a 2008 progress record for the
+ * same major. Keep only the one for the plan they are on now, so nobody is
+ * counted twice. Students without a profile are left as they are.
+ */
+function keepActivePlanRows<T extends { student_id: string; major: string }>(rows: T[], profiles: ProfileCohortRow[]): T[] {
+    const byStudent = new Map(profiles.map((p) => [p.student_id, p]));
+    return rows.filter((row) => {
+        const p = byStudent.get(row.student_id);
+        if (!p) return true;
+        const base = row.major.replace(PLAN_2008_SUFFIX, '');
+        if (base !== p.major) return true;
+        return row.major === progressKey(p.major, p.cohort);
+    });
+}
+
+function countCohorts(profiles: ProfileCohortRow[]) {
+    const counts = { '2008': 0, legacy: 0, unanswered: 0 };
+    for (const p of profiles) {
+        if (p.cohort === '2008') counts['2008']++;
+        else if (p.cohort === 'legacy') counts.legacy++;
+        else counts.unanswered++;
+    }
+    return counts;
+}
+
 async function loadCurriculumRules(): Promise<CurriculumRules> {
     return curriculumRulesData as unknown as CurriculumRules;
 }
 
 function getMajorTotalCredits(rulesJson: CurriculumRules, majorKey: string) {
+    if (majorKey.endsWith(PLAN_2008_SUFFIX)) {
+        const base = majorKey.slice(0, -PLAN_2008_SUFFIX.length);
+        const m = (curriculum2008Data as unknown as { majors: Record<string, { total_credits: number }> }).majors[base];
+        if (m) return m.total_credits;
+    }
     for (const type in rulesJson.degree_types) {
         if (rulesJson.degree_types[type].major_keys.includes(majorKey)) {
             return rulesJson.degree_types[type].total_credits;
@@ -176,18 +224,23 @@ function summarizeStudents(
         '51-75%': 0,
         '76-100%': 0,
     };
-    const studentRealCH: { student_id: string; major: string; count: number; ch: number }[] = [];
+    const studentRealCH: { student_id: string; major: string; plan: 'legacy' | '2008'; count: number; ch: number }[] = [];
 
     let totalCompletedCourses = 0;
     let totalWeightedProgress = 0;
 
     for (const student of students) {
-        const major = student.major || 'Unknown';
+        const major = (student.major || 'Unknown').replace(PLAN_2008_SUFFIX, '');
         majorCounts[major] = (majorCounts[major] || 0) + 1;
         totalCompletedCourses += student.count;
 
         const realCH = studentCHMap.get(`${student.student_id}||${student.major}`) ?? student.count * 3;
-        studentRealCH.push({ ...student, ch: realCH });
+        studentRealCH.push({
+            ...student,
+            major,
+            plan: student.major.endsWith(PLAN_2008_SUFFIX) ? '2008' : 'legacy',
+            ch: realCH,
+        });
 
         const majorTotalCredits = getMajorTotalCredits(rulesJson, student.major);
         const percent = Math.min((realCH / majorTotalCredits) * 100, 100);
@@ -428,7 +481,7 @@ async function loadAiUsage() {
 
 async function buildStatsPayload(): Promise<StatsCacheEntry> {
     await initDB();
-    const [students, courseMap, progressRows, rulesJson, trafficByDay, deviceStats, recentActivity, heatmap, weekComparison, averages, adminLogs, aiUsage] = await Promise.all([
+    const [allStudents, courseMap, allProgressRows, rulesJson, trafficByDay, deviceStats, recentActivity, heatmap, weekComparison, averages, adminLogs, aiUsage, profileCohorts] = await Promise.all([
         getAllStudents(),
         getCourseMap(),
         loadProgressRows(),
@@ -441,8 +494,11 @@ async function buildStatsPayload(): Promise<StatsCacheEntry> {
         loadAcademicAverages(),
         loadAdminLogs(),
         loadAiUsage(),
+        loadProfileCohorts(),
     ]);
 
+    const students = keepActivePlanRows(allStudents, profileCohorts);
+    const progressRows = keepActivePlanRows(allProgressRows, profileCohorts);
     const academic = buildAcademicStats(students, courseMap, progressRows, rulesJson);
 
     const body = JSON.stringify({
@@ -457,6 +513,7 @@ async function buildStatsPayload(): Promise<StatsCacheEntry> {
         thisWeekVisits: weekComparison.thisWeekVisits,
         lastWeekVisits: weekComparison.lastWeekVisits,
         majorCounts: academic.majorCounts,
+        cohortCounts: countCohorts(profileCohorts),
         progressDistribution: academic.progressDistribution,
         topCourses: academic.topCourses,
         trafficByDay,

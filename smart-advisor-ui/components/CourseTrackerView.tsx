@@ -283,6 +283,7 @@ function CourseTrackerView({
             ...data.university_requirements,
             ...data.college_requirements,
             ...(data.university_electives ?? []),
+            ...(data.apprenticeship_requirements ?? []),
             ...data.department_requirements,
             ...data.electives,
             ...(data.work_market_requirements ?? []),
@@ -291,6 +292,7 @@ function CourseTrackerView({
             data.university_requirements,
             data.college_requirements,
             data.university_electives,
+            data.apprenticeship_requirements,
             data.department_requirements,
             data.electives,
             data.work_market_requirements,
@@ -376,6 +378,7 @@ function CourseTrackerView({
         data.college_requirements.length +
         data.department_requirements.length +
         (data.work_market_requirements?.length ?? 0) +
+        (data.apprenticeship_requirements?.length ?? 0) +
         MAX_UNI_ELECTIVES +
         MAX_DEPT_ELECTIVES;
 
@@ -466,6 +469,9 @@ function CourseTrackerView({
             { label: "University Requirements", courses: data.university_requirements, cap: undefined as number | undefined },
             { label: "University Elective", courses: data.university_electives ?? [], cap: MAX_UNI_ELECTIVES },
             { label: "College Requirements", courses: data.college_requirements, cap: undefined as number | undefined },
+            ...((data.apprenticeship_requirements?.length ?? 0) > 0
+                ? [{ label: "Apprenticeship", courses: data.apprenticeship_requirements ?? [], cap: undefined as number | undefined }]
+                : []),
             { label: "Department Requirements", courses: [...data.department_requirements, ...(data.work_market_requirements ?? [])], cap: undefined as number | undefined },
             { label: "Department Elective", courses: data.electives, cap: MAX_DEPT_ELECTIVES },
         ];
@@ -520,11 +526,22 @@ function CourseTrackerView({
                 "University Requirements": data.university_requirements,
                 "University Elective": data.university_electives ?? [],
                 "College Requirements": data.college_requirements,
+                "Apprenticeship": data.apprenticeship_requirements ?? [],
                 "Department Requirements": [
                     ...data.department_requirements,
                     ...(data.work_market_requirements ?? [])
                 ],
                 "Department Elective": data.electives,
+            };
+        } else if (allCourses.some(c => c.tier)) {
+            // 2008 study plans have no year numbers; group by the plan's own Level column.
+            const byTier = (tiers: string[]) => allCourses.filter(c => c.tier && tiers.includes(c.tier));
+            return {
+                "Level: Generic": byTier(["Generic"]),
+                "Level: Technician": byTier(["Technician"]),
+                "Apprenticeship (Technician / Technical)": byTier(["Technician/ Technical"]),
+                "Level: Technical": byTier(["Technical"]),
+                "Level: Bachelor's": byTier(["Bachelor's"]),
             };
         } else {
             return {
@@ -1502,6 +1519,7 @@ function CourseTrackerView({
                         "University Requirements": { icon: <GraduationCap className="w-5 h-5" />, color: "#7c3aed", bg: "rgba(124,58,237,0.08)", border: "rgba(124,58,237,0.25)", headerText: "#7c3aed", badge: "rgba(124,58,237,0.15)", divider: "rgba(124,58,237,0.20)" },
                         "University Elective": { icon: <Star className="w-5 h-5" />, color: "#059669", bg: "rgba(5,150,105,0.08)", border: "rgba(5,150,105,0.25)", headerText: "#059669", badge: "rgba(5,150,105,0.15)", divider: "rgba(5,150,105,0.20)" },
                         "College Requirements": { icon: <BookOpen className="w-5 h-5" />, color: "#2563eb", bg: "rgba(37,99,235,0.08)", border: "rgba(37,99,235,0.25)", headerText: "#2563eb", badge: "rgba(37,99,235,0.15)", divider: "rgba(37,99,235,0.20)" },
+                        "Apprenticeship": { icon: <BookOpen className="w-5 h-5" />, color: "#0d9488", bg: "rgba(13,148,136,0.08)", border: "rgba(13,148,136,0.25)", headerText: "#0d9488", badge: "rgba(13,148,136,0.15)", divider: "rgba(13,148,136,0.20)" },
                         "Department Requirements": { icon: <Target className="w-5 h-5" />, color: "#d97706", bg: "rgba(217,119,6,0.08)", border: "rgba(217,119,6,0.25)", headerText: "#d97706", badge: "rgba(217,119,6,0.15)", divider: "rgba(217,119,6,0.20)" },
                         "Department Elective": { icon: <Star className="w-5 h-5" />, color: "#db2777", bg: "rgba(219,39,119,0.08)", border: "rgba(219,39,119,0.25)", headerText: "#db2777", badge: "rgba(219,39,119,0.15)", divider: "rgba(219,39,119,0.20)" },
                     };
@@ -1512,7 +1530,15 @@ function CourseTrackerView({
                         "Fourth Year (Level 4)": { icon: <Trophy className="w-5 h-5" />, color: "#16a34a", bg: "rgba(22,163,74,0.06)", border: "rgba(22,163,74,0.22)", headerText: "#16a34a", badge: "rgba(22,163,74,0.12)", divider: "rgba(22,163,74,0.18)" },
                         "Fifth Year (Level 5)": { icon: <Trophy className="w-5 h-5" />, color: "#7c3aed", bg: "rgba(124,58,237,0.06)", border: "rgba(124,58,237,0.22)", headerText: "#7c3aed", badge: "rgba(124,58,237,0.12)", divider: "rgba(124,58,237,0.18)" },
                     };
-                    const allStyles = { ...catStyle, ...levelStyle };
+                    // 2008 study plans: reuse the year colours for the plan's Level groups.
+                    const tierStyle: typeof levelStyle = {
+                        "Level: Generic": levelStyle["First Year (Level 1)"],
+                        "Level: Technician": levelStyle["Second Year (Level 2)"],
+                        "Apprenticeship (Technician / Technical)": catStyle["Apprenticeship"],
+                        "Level: Technical": levelStyle["Third Year (Level 3)"],
+                        "Level: Bachelor's": levelStyle["Fourth Year (Level 4)"],
+                    };
+                    const allStyles = { ...catStyle, ...levelStyle, ...tierStyle };
                     const style = allStyles[title];
 
                     const gpaCourses = courses

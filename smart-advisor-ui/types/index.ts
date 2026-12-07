@@ -7,6 +7,10 @@ export interface Course {
     prereq?: string;
     description?: string;
     major_keys?: string[];
+    /** 2008 study plans: the plan's own Level column (Generic, Technician, Technical, Bachelor's). */
+    tier?: string;
+    theory?: number;
+    practical?: number;
 }
 
 export interface CourseData {
@@ -16,6 +20,8 @@ export interface CourseData {
     electives: Course[];
     university_electives: Course[];
     work_market_requirements?: Course[];
+    /** 2008 study plans only. */
+    apprenticeship_requirements?: Course[];
 }
 
 export interface PrerequisiteLogicRules {

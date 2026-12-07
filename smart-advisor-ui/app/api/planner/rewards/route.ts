@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/session-server';
 import { prisma } from '@/lib/prisma';
 import { resolveAuthenticatedUser } from '@/lib/resolve-user';
+import { activePlan, progressKey } from '@/lib/study-plan';
+import { getPlanCurriculum } from '@/lib/study-plan-server';
 import {
     applyPlannerRewards,
     getCurriculum,
@@ -50,7 +52,7 @@ export async function POST() {
                     where: {
                         student_id_major: {
                             student_id: profile.student_id,
-                            major: profile.major,
+                            major: progressKey(profile.major, profile.cohort),
                         },
                     },
                 })
@@ -62,7 +64,9 @@ export async function POST() {
             {
                 semesters,
                 progressCompleted: progress?.completed,
-                curriculum: getCurriculum(),
+                curriculum: activePlan(profile?.major, profile?.cohort) === '2008'
+                    ? getPlanCurriculum('2008')
+                    : getCurriculum(),
                 profile,
             },
             new Date()
