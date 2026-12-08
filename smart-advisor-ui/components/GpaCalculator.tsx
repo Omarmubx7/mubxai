@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import { HTU_GRADING_SCALE } from "@/lib/seo";
+import { useTrackWhen } from "@/lib/analytics";
 
 interface Row {
     id: number;
@@ -28,6 +29,9 @@ export default function GpaCalculator() {
     const [rows, setRows] = useState<Row[]>(initialRows);
     const [priorCredits, setPriorCredits] = useState("");
     const [priorGpa, setPriorGpa] = useState("");
+    // Counted once the student actually enters something.
+    const [startRows] = useState(rows);
+    useTrackWhen("gpa_calculator_use", rows !== startRows || priorCredits !== "" || priorGpa !== "");
 
     const update = (id: number, patch: Partial<Row>) => {
         setRows((current) =>
@@ -114,16 +118,20 @@ export default function GpaCalculator() {
                                     />
                                 </td>
                                 <td className="px-4 py-2">
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.5"
-                                        inputMode="decimal"
+                                    <select
                                         value={row.credits}
                                         onChange={(event) => update(row.id, { credits: event.target.value })}
                                         aria-label="Credit hours"
                                         className="w-full rounded-lg border border-[#dde3ec] bg-white px-2 py-2 text-sm font-medium text-[#222d32] outline-none transition-colors focus:border-[#dc4835]"
-                                    />
+                                    >
+                                        {/* Same choices as the GPA modal; keeps any other saved value selectable. */}
+                                        {!["1", "2", "3", "4", "5", "6"].includes(String(row.credits)) && (
+                                            <option value={row.credits}>{row.credits === "" ? "Select" : row.credits}</option>
+                                        )}
+                                        {[1, 2, 3, 4, 5, 6].map((n) => (
+                                            <option key={n} value={String(n)}>{n} CH</option>
+                                        ))}
+                                    </select>
                                 </td>
                                 <td className="px-4 py-2">
                                     <select

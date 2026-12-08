@@ -1,11 +1,13 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { MAJORS, MajorKey } from "@/lib/useMajor";
+import type { MajorKey } from "@/lib/useMajor";
+import { useAllMajors, useFeature, usePlan2008Majors } from "@/components/SiteDataProvider";
 import LandingPage from "@/components/LandingPage";
+import type { LandingContent } from "@/lib/site-pages";
 import SiteFooter from "@/components/SiteFooter";
 import { Course, CourseData, CurriculumRules } from "@/types";
-import { Settings2, Bot, BookOpen, ShieldCheck } from "lucide-react";
+import { Settings2, Bot, BookOpen, ShieldCheck, Lock } from "lucide-react";
 import { useSession, signOut } from "@/lib/session-stub";
 import Link from "next/link";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -19,18 +21,32 @@ import { activePlan, COHORT_LABELS, COHORT_STORAGE_KEY, isCohort, progressKey, t
 import CohortDialog, { NotCarriedDialog } from "@/components/CohortDialog";
 
 import type { CourseTrackerViewProps } from "@/components/CourseTrackerView";
+import { trackFeature, trackHomeScreen } from "@/lib/analytics";
+import type { HomeScreen } from "@/lib/analytics-shared";
 const StudentLogin = dynamic(() => import("@/components/StudentLogin"), { ssr: false });
 const MajorSelector = dynamic(() => import("@/components/MajorSelector"), { ssr: false });
 const CourseTrackerView = dynamic<CourseTrackerViewProps>(() => import("@/components/CourseTrackerView") as any);
 
 type AppState = "checking" | "landing" | "login" | "major-select" | "course-tracker" | "changing-major";
 
-export default function HomeClient() {
+export default function HomeClient({ landing }: Readonly<{ landing: LandingContent }>) {
     const { data: session, status } = useSession();
     const isAdmin = useIsAdmin();
     // Start on the public landing page so its content is server-rendered.
     // The session effect below promotes authenticated users to the tracker.
     const [appState, setAppState] = useState<AppState>("landing");
+    // The screens of "/" share one URL; report each as its own page.
+    useEffect(() => {
+        const screens: Partial<Record<AppState, HomeScreen>> = {
+            landing: "landing", login: "login", "major-select": "major-select", "course-tracker": "tracker",
+        };
+        const screen = screens[appState];
+        if (screen) trackHomeScreen(screen);
+    }, [appState]);
+    const allMajors = useAllMajors();
+    const botOn = useFeature("bot");
+    const plannerOn = useFeature("planner");
+    const plan2008Majors = usePlan2008Majors();
     const [studentId, setStudentId] = useState<string | null>(null);
     const [major, setMajor] = useState<MajorKey | null>(null);
     const [courseData, setCourseData] = useState<CourseData | null>(null);
@@ -39,14 +55,19 @@ export default function HomeClient() {
     // Progress State (Lifted for Insights)
     const [completedCourses, setCompletedCourses] = useState<Map<string, string>>(new Map());
     const [previousGpaHistory, setPreviousGpaHistory] = useState<{ gpa: number | null, credits: number | null }>({ gpa: null, credits: null });
-    const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | null>(null);
+    const [saveStatus, setSaveStatus] = useState<"saved" | "saving" | "error" | null>(null);
+    // Set when saved progress could not be loaded. While set, nothing is saved:
+    // the tracker would look empty, and saving that would wipe real progress.
+    const [progressLoadFailed, setProgressLoadFailed] = useState(false);
+    const progressLoadFailedRef = useRef(false);
+    const lastProgressLoadRef = useRef<{ id: string; key: string } | null>(null);
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
     const [courseNameMap, setCourseNameMap] = useState<Map<string, string>>(new Map());
     const syncTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
     // Study plan generation (null = not answered yet). See lib/study-plan.ts.
     const [cohort, setCohort] = useState<Cohort | null>(null);
-    const [cohortDialog, setCohortDialog] = useState<"ask" | "switch" | null>(null);
+    const [cohortDialog, setCohortDialog] = useState<"ask" | null>(null);
     const [cohortSaving, setCohortSaving] = useState(false);
     const [cohortError, setCohortError] = useState<string | null>(null);
     const [notCarried, setNotCarried] = useState<Array<{ code: string; name: string }>>([]);
@@ -57,22 +78,27 @@ export default function HomeClient() {
         const sid = studentId || session?.user?.student_id || session?.user?.email;
         const maj = major || (session?.user as { major?: string })?.major;
         if (!sid || !maj) return;
+        if (progressLoadFailedRef.current) {
+            setSaveStatus("error");
+            return;
+        }
         try {
             const completedObjects = Array.from(currentProgress.entries()).map(([c, g]) => ({
                 code: c,
                 name: courseNameMap.get(c) || "",
                 grade: g
             }));
-            await fetchWithRetry(`/api/progress/${encodeURIComponent(sid)}/save`, {
+            const res = await fetchWithRetry(`/api/progress/${encodeURIComponent(sid)}/save`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ major: progressKey(maj, cohort), completed: completedObjects }),
                 retries: 2
             });
+            if (!res.ok) throw new Error(`Save failed (${res.status})`);
             setSaveStatus("saved");
         } catch (error) {
             console.error("Failed to save progress", error);
-            setSaveStatus(null);
+            setSaveStatus("error");
         }
     }, [studentId, session, major, cohort, courseNameMap]);
 
@@ -88,8 +114,8 @@ export default function HomeClient() {
     const loadCourses2008 = useCallback(async (key: MajorKey): Promise<boolean> => {
         try {
             const [rulesRes, currRes] = await Promise.all([
-                fetchWithRetry("/data/curriculum_rules.json", { retries: 2 }),
-                fetchWithRetry("/data/curriculum-2008.json", { retries: 2 }),
+                fetchWithRetry("/api/content/curriculum.rules", { retries: 2 }),
+                fetchWithRetry("/api/content/curriculum.2008", { retries: 2 }),
             ]);
             if (!rulesRes.ok || !currRes.ok) throw new Error("Failed to load 2008 curriculum");
 
@@ -131,10 +157,10 @@ export default function HomeClient() {
     }, []);
 
     const loadCourses = useCallback(async (key: MajorKey, planCohort: Cohort | null): Promise<boolean> => {
-        if (activePlan(key, planCohort) === "2008") return loadCourses2008(key);
+        if (activePlan(key, planCohort, plan2008Majors) === "2008") return loadCourses2008(key);
         try {
-            const rulesPath = "/data/curriculum_rules.json";
-            const curriculumPath = "/data/curriculum.json";
+            const rulesPath = "/api/content/curriculum.rules";
+            const curriculumPath = "/api/content/curriculum.legacy";
             const [rulesRes, currRes] = await Promise.all([
                 fetchWithRetry(rulesPath, { retries: 2 }), 
                 fetchWithRetry(curriculumPath, { retries: 2 })
@@ -189,9 +215,10 @@ export default function HomeClient() {
             setCourseData(null);
             return false;
         }
-    }, [loadCourses2008]);
+    }, [loadCourses2008, plan2008Majors]);
 
     const loadProgress = useCallback(async (id: string, majorKey: string) => {
+        lastProgressLoadRef.current = { id, key: majorKey };
         try {
             const data = await fetchJSON<{ completed: Array<string | { code: string; grade?: string | number }> }>(
                 `/api/progress/${encodeURIComponent(id)}?major=${majorKey}`,
@@ -208,11 +235,21 @@ export default function HomeClient() {
                 gradeMap.set(code, grade);
             });
             setCompletedCourses(gradeMap);
+            progressLoadFailedRef.current = false;
+            setProgressLoadFailed(false);
         } catch (error) {
             console.error("Failed to load progress", error);
+            // Keep saving switched off until a reload succeeds (see progressLoadFailed).
+            progressLoadFailedRef.current = true;
+            setProgressLoadFailed(true);
             setCompletedCourses(new Map());
         }
     }, []);
+
+    const retryProgressLoad = useCallback(() => {
+        const last = lastProgressLoadRef.current;
+        if (last) void loadProgress(last.id, last.key);
+    }, [loadProgress]);
 
     const loadProfile = useCallback(async (id: string) => {
         setStudentId(id);
@@ -270,7 +307,7 @@ export default function HomeClient() {
         
         const next = new Map(completedCourses);
         if (next.has(code)) next.delete(code);
-        else next.set(code, "M");
+        else { next.set(code, "M"); trackFeature("course_tick"); }
         
         setCompletedCourses(next);
         debouncedSave(next);
@@ -283,12 +320,14 @@ export default function HomeClient() {
         
         const next = new Map(completedCourses);
         next.set(code, grade);
+        trackFeature("course_grade_set");
         
         setCompletedCourses(next);
         debouncedSave(next);
     }, [studentId, session, major, completedCourses, debouncedSave]);
 
     const handleMajorSelect = async (key: MajorKey) => {
+        if (major && major !== key) trackFeature("major_change");
         setAppState("changing-major");
         setMajor(key);
         const sid = studentId || session?.user?.student_id || session?.user?.email;
@@ -323,22 +362,39 @@ export default function HomeClient() {
         }
     };
 
-    const handleCohortChoose = async (next: Cohort) => {
+    const handleCohortChoose = async (chosen: Cohort) => {
+        let next = chosen;
+        trackFeature("cohort_switch");
         const sid = studentId || session?.user?.student_id || session?.user?.email;
         if (!sid || !major) return;
         setCohortSaving(true);
         setCohortError(null);
         try {
+            // Save any tick still waiting in the debounce first, so it is part
+            // of the progress the switch converts (it used to be dropped).
+            if (syncTimeoutRef.current) {
+                clearTimeout(syncTimeoutRef.current);
+                syncTimeoutRef.current = null;
+                await saveProgressRemote(completedCourses);
+            }
             const res = await fetchWithRetry("/api/student/cohort", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ cohort: next }),
                 retries: 1,
             });
-            if (!res.ok) throw new Error(`Save failed (${res.status})`);
-            const result = await res.json() as { conversion: { notCarried: Array<{ code: string; name: string }> } | null };
+            if (res.status === 409) {
+                // Already locked (e.g. chosen in another tab): show the saved plan.
+                const body = await res.json().catch(() => ({})) as { cohort?: unknown };
+                if (isCohort(body.cohort)) next = body.cohort;
+                else throw new Error("Save failed (409)");
+            } else if (!res.ok) {
+                throw new Error(`Save failed (${res.status})`);
+            }
+            const result = res.ok
+                ? await res.json() as { conversion: { notCarried: Array<{ code: string; name: string }> } | null }
+                : { conversion: null };
 
-            if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
             setCohort(next);
             safeStorage.set(`cohort-${sid}`, next);
             safeStorage.set(COHORT_STORAGE_KEY, next);
@@ -408,6 +464,7 @@ export default function HomeClient() {
             courseData.department_requirements,
             courseData.electives,
             courseData.work_market_requirements,
+            courseData.apprenticeship_requirements,
         ].forEach(processCategory);
         setCourseNameMap(newMap);
     }, [courseData]);
@@ -440,6 +497,19 @@ export default function HomeClient() {
                         const loaded = await loadCourses(storageMajor, storageCohort);
                         await loadProgress(sid, progressKey(storageMajor, storageCohort));
                         setAppState(loaded ? "course-tracker" : "major-select");
+
+                        // The cache is per device: if the major or study plan was
+                        // changed on another device, the database wins.
+                        try {
+                            const res = await fetch(`/api/profile/${encodeURIComponent(sid)}`, { cache: "no-store" });
+                            if (!res.ok) return;
+                            const profile = await res.json() as { major?: string; savedMajor?: string; cohort?: unknown };
+                            const dbMajor = profile.major || profile.savedMajor;
+                            const dbCohort = isCohort(profile.cohort) ? profile.cohort : null;
+                            if ((dbMajor && dbMajor !== storageMajor) || (dbCohort && dbCohort !== storageCohort)) {
+                                await loadProfile(sid);
+                            }
+                        } catch { /* offline: keep the cached plan */ }
                     })();
                 }
                 // If not in storage (or the study plan is not known on this device), ask the database
@@ -456,7 +526,7 @@ export default function HomeClient() {
         };
     }, []);
 
-    const majorInfo = major ? MAJORS.find(m => m.key === major) : null;
+    const majorInfo = major ? allMajors.find(m => m.key === major) : null;
 
     return (
         <>
@@ -466,7 +536,7 @@ export default function HomeClient() {
 
             {appState === "landing" && (
                 <>
-                    <LandingPage onGetStarted={() => setAppState("login")} />
+                    <LandingPage content={landing} onGetStarted={() => setAppState("login")} />
                     <SiteFooter />
                 </>
             )}
@@ -484,7 +554,7 @@ export default function HomeClient() {
 
             {appState === "course-tracker" && courseData && rules && (
                 <div className="min-h-screen flex flex-col pt-14 sm:pt-20">
-                    <header className="hidden sm:flex fixed top-0 left-0 right-0 z-60 h-20 bg-white border-b border-[#dde3ec]" style={{ boxShadow: '0 1px 4px rgba(34,45,50,0.08)' }}>
+                    <header className="hidden sm:flex fixed top-[var(--announce-h,0px)] left-0 right-0 z-60 h-20 bg-white border-b border-[#dde3ec]" style={{ boxShadow: '0 1px 4px rgba(34,45,50,0.08)' }}>
                         <div className="max-w-7xl mx-auto h-full px-6 flex items-center justify-between">
                             <div id="wt-header-brand" className="flex items-center gap-3">
                                 <div className="w-8 h-8 rounded-lg bg-[#edf1f6] flex items-center justify-center overflow-hidden border border-[#dde3ec]">
@@ -495,7 +565,7 @@ export default function HomeClient() {
 
                             <div id="wt-profile" className="flex items-center gap-3">
                                     <div className="flex flex-col items-end">
-                                        <span className="text-xs font-bold text-[#5a6472] uppercase tracking-widest">{studentId}</span>
+                                        <span data-clarity-mask="true" className="text-xs font-bold text-[#5a6472] uppercase tracking-widest">{studentId}</span>
                                         {majorInfo && (
                                             <button onClick={() => setAppState("major-select")} className="group flex items-center gap-2 px-2 py-1 rounded-md bg-[#edf1f6] border border-[#dde3ec] hover:border-[#dc4835] transition-colors">
                                                 <Settings2 className="w-3 h-3 text-[#5a6472]" />
@@ -504,7 +574,7 @@ export default function HomeClient() {
                                             </button>
                                         )}
                                     </div>
-                                    <a
+                                    {botOn && <a
                                         href="https://bot.mubx.dev"
                                         target="_blank"
                                         rel="noopener noreferrer"
@@ -513,7 +583,7 @@ export default function HomeClient() {
                                     >
                                         <Bot className="w-4 h-4" />
                                         <span className="text-xs font-bold uppercase tracking-wider">mubxbot</span>
-                                    </a>
+                                    </a>}
                                     <Link
                                         href="/resources"
                                         className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-md bg-[#0da55a] hover:bg-[#0b8f4d] text-white transition-colors"
@@ -537,11 +607,12 @@ export default function HomeClient() {
                                         {profileMenuOpen && (
                                             <div className="absolute right-0 mt-2 w-48 bg-white border border-[#dde3ec] rounded-lg p-2 shadow-[0_4px_14px_rgba(34,45,50,0.12)] z-50">
                                                 <button type="button" onClick={() => { setAppState("course-tracker"); setProfileMenuOpen(false); }} className="block w-full text-left px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors">Course Tracker</button>
-                                                <Link href="/planner" className="block px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors" onClick={() => setProfileMenuOpen(false)}>Semester Planner</Link>
+                                                {plannerOn && <Link href="/planner" className="block px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors" onClick={() => setProfileMenuOpen(false)}>Semester Planner</Link>}
                                                 <Link href="/resources" className="block px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors" onClick={() => setProfileMenuOpen(false)}>Resources</Link>
-                                                <button type="button" onClick={() => { setCohortError(null); setCohortDialog("switch"); setProfileMenuOpen(false); }} className="block w-full text-left px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc4835]">
+                                                <p className="px-3 py-2 text-sm text-[#222d32]" title="Locked. Only an admin can change your study plan.">
                                                     Study plan: <span className="font-semibold">{cohort ? COHORT_LABELS[cohort] : "Not set"}</span>
-                                                </button>
+                                                    {cohort && <Lock className="inline w-3 h-3 ml-1 -mt-0.5 text-[#5a6472]" aria-label="locked" />}
+                                                </p>
                                                 <Link href="/planner/settings" className="block px-3 py-2 text-sm text-[#222d32] hover:bg-[#edf1f6] rounded transition-colors" onClick={() => setProfileMenuOpen(false)}>Profile & Settings</Link>
                                                 {isAdmin && (
                                                     <Link href="/admin/dashboard" className="flex items-center gap-2 px-3 py-2 text-sm font-semibold text-[#dc4835] hover:bg-[#dc4835]/10 rounded transition-colors" onClick={() => setProfileMenuOpen(false)}>
@@ -558,12 +629,21 @@ export default function HomeClient() {
                     </header>
 
                     <main className="flex-1">
+                        {progressLoadFailed && (
+                            <div role="alert" className="flex flex-wrap items-center justify-center gap-3 px-4 py-3 bg-[#dc4835]/10 border-b border-[#dc4835]/30 text-sm text-[#222d32]">
+                                <span className="font-semibold">Your saved progress could not be loaded. Changes are not being saved until it loads.</span>
+                                <button type="button" onClick={retryProgressLoad} className="px-3 py-1 rounded-md bg-[#dc4835] text-white text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc4835]">
+                                    Try again
+                                </button>
+                            </div>
+                        )}
                         {/* Mobile account strip (the desktop header is hidden on small screens) */}
                         <div className="sm:hidden flex items-center justify-between gap-2 px-4 py-2 bg-white border-b border-[#dde3ec]">
-                            <span className="text-[11px] font-bold text-[#5a6472] uppercase tracking-widest truncate">{studentId}</span>
-                            <button type="button" onClick={() => { setCohortError(null); setCohortDialog("switch"); }} className="shrink-0 text-[11px] font-bold text-[#222d32] px-2 py-1 rounded-md bg-[#edf1f6] border border-[#dde3ec] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#dc4835]">
+                            <span data-clarity-mask="true" className="text-[11px] font-bold text-[#5a6472] uppercase tracking-widest truncate">{studentId}</span>
+                            <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-bold text-[#222d32] px-2 py-1 rounded-md bg-[#edf1f6] border border-[#dde3ec]" title="Locked. Only an admin can change your study plan.">
                                 Study plan: {cohort ? COHORT_LABELS[cohort] : "Not set"}
-                            </button>
+                                {cohort && <Lock className="w-3 h-3 text-[#5a6472]" aria-label="locked" />}
+                            </span>
                         </div>
                         <CourseTrackerView
                             data={courseData}
@@ -587,13 +667,10 @@ export default function HomeClient() {
 
             {appState === "course-tracker" && cohortDialog && (
                 <CohortDialog
-                    mode={cohortDialog}
-                    current={cohort}
                     major={major}
                     saving={cohortSaving}
                     error={cohortError}
                     onChoose={handleCohortChoose}
-                    onClose={cohortDialog === "switch" ? () => setCohortDialog(null) : undefined}
                 />
             )}
 

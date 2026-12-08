@@ -3,6 +3,8 @@ import Link from "next/link";
 import ContentPage from "@/components/ContentPage";
 import GpaCalculator from "@/components/GpaCalculator";
 import { breadcrumbSchema, faqSchema, HTU_GRADING_SCALE, SITE_URL } from "@/lib/seo";
+import FeatureOff from "@/components/FeatureOff";
+import { pageFeatureOff } from "@/lib/features-server";
 
 const PAGE_PATH = "/gpa-calculator";
 const PAGE_URL = `${SITE_URL}${PAGE_PATH}`;
@@ -52,7 +54,9 @@ const FAQ = [
     },
 ];
 
-export default function GpaCalculatorPage() {
+export default async function GpaCalculatorPage() {
+    const off = await pageFeatureOff("gpaCalculator");
+    if (off) return <FeatureOff {...off} />;
     return (
         <ContentPage
             eyebrow="Free tool"

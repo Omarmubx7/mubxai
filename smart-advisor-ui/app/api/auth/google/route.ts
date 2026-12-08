@@ -1,26 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { safeRelativePath } from "@/lib/safe-redirect";
 
 export const dynamic = "force-dynamic";
 
 const SCOPES = ["openid", "email", "profile"].join(" ");
 
-/** Public origin of this request, honouring Cloudflare's proxy headers. */
+/** Public origin of this request. */
 function requestOrigin(req: NextRequest): string {
-    const url = new URL(req.url);
-    const proto =
-        req.headers.get("x-forwarded-proto")?.split(",")[0].trim() ||
-        url.protocol.replace(":", "");
-    const host =
-        req.headers.get("x-forwarded-host")?.split(",")[0].trim() ||
-        req.headers.get("host") ||
-        url.host;
-    return `${proto}://${host}`;
+    // req.url already carries the public host on Cloudflare and in local dev.
+    // X-Forwarded-Host / -Proto are NOT trusted: any client can send them.
+    return new URL(req.url).origin;
 }
 
-function safeRelativePath(value: string | null): string {
-    if (!value || !value.startsWith("/") || value.startsWith("//")) return "/";
-    return value;
-}
+
 
 /**
  * GET /api/auth/google?callbackUrl=/dashboard

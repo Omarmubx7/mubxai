@@ -3,19 +3,26 @@
 import { useEffect, useState, useMemo, useCallback, Suspense } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSearchParams } from 'next/navigation';
-import { useAdminSecret } from '@/components/AdminGate';
+import { useAdminLock, useAdminSecret } from '@/components/AdminGate';
 import {
     Users, Activity, PieChart, TrendingUp,
     Monitor, Smartphone, Globe, BookOpen,
     Eye, Clock, Database,
     Search, ChevronUp, ChevronDown, RefreshCw,
     Flame, BarChart3, ArrowUp, ArrowDown, Filter,
-    GraduationCap, Terminal, Zap, Shield, FileText
+    GraduationCap, Terminal, Zap, Shield, FileText,
+    CalendarDays, Megaphone, Power,
 } from 'lucide-react';
 import ResourceModerationTab from "@/components/admin/ResourceModerationTab";
 import UsersTab from "@/components/admin/UsersTab";
 import ContentTab from "@/components/admin/ContentTab";
+import PagesTab from "@/components/admin/PagesTab";
+import CalendarTab from "@/components/admin/CalendarTab";
+import AnnouncementsTab from "@/components/admin/AnnouncementsTab";
+import FeatureSwitchesTab from "@/components/admin/FeaturesTab";
 import CurriculumTab from "@/components/admin/CurriculumTab";
+import CourseCatalogTab from "@/components/admin/CourseCatalogTab";
+import MajorsTab from "@/components/admin/MajorsTab";
 
 /* ═══════════════════════════════════════════════════════════════════
    Types
@@ -23,19 +30,6 @@ import CurriculumTab from "@/components/admin/CurriculumTab";
 
 interface TopCourse { code: string; name: string; count: number; ch?: number }
 interface TrafficDay { date: string; count: number }
-interface DeviceEntry { os: string; browser: string; count: number }
-interface ActivityEntry {
-    type: string;
-    student_id: string;
-    detail: string;
-    time: string;
-    ip?: string;
-    userAgent?: string;
-    vendor?: string;
-    model?: string;
-    os?: string;
-    browser?: string;
-}
 interface StudentRow { student_id: string; major: string; count: number; ch?: number; goal?: number }
 interface HeatmapCell { day: number; hour: number; count: number }
 interface AIUsageLog {
@@ -68,22 +62,40 @@ interface AIUsageStats {
     userUsage: AIUsageUserSummary[];
 }
 
+interface AnalyticsKpis {
+    visitors: number; sessions: number; students: number; pageViews: number;
+    bounceRate: number; avgEngagedSec: number; pagesPerSession: number; newVisitors: number;
+}
+/** /api/admin/analytics: real first-party usage data. */
+interface Analytics {
+    days: number;
+    trackingSince: string | null;
+    kpis: AnalyticsKpis;
+    change: Partial<Record<keyof AnalyticsKpis, number | null>>;
+    live: number;
+    activeStudents: { dau: number; wau: number; mau: number };
+    trend: { date: string; visitors: number; sessions: number; students: number }[];
+    heatmap: HeatmapCell[];
+    topPages: { name: string; views: number; visitors: number; avgEngagedSec: number | null }[];
+    entryPages: { name: string; sessions: number }[];
+    sources: { source: string; sessions: number }[];
+    breakdown: Record<'device' | 'os' | 'browser' | 'country', { label: string; visitors: number }[]>;
+    features: { key: string; label: string; users: number; events: number; lastUsed: string | null }[];
+    serverEvents: { kind: string; events: number; users: number; last: string }[];
+    funnel: { step: string; visitors: number }[];
+    retention: { week: string; size: number; w1: number; w2: number; w3: number; w4: number }[];
+    legacyVisits: { total: number; last: string | null };
+}
+
 interface Stats {
     totalStudents: number;
-    totalVisitors: number;
     totalCompletedCourses: number;
     avgCoursesCompleted: number;
     avgCreditHours: number;
-    thisWeekVisits: number;
-    lastWeekVisits: number;
     majorCounts: Record<string, number>;
     cohortCounts?: { '2008': number; legacy: number; unanswered: number };
     progressDistribution: Record<string, number>;
     topCourses: TopCourse[];
-    trafficByDay: TrafficDay[];
-    deviceBreakdown: DeviceEntry[];
-    recentActivity: ActivityEntry[];
-    heatmap: HeatmapCell[];
     students: StudentRow[];
     adminLogs: { id: number; type: string; created_at: string | Date; message: string; event_kind?: string; course_id?: string; target_id?: string }[];
     avgWeightedProgress?: number;
@@ -94,7 +106,7 @@ interface Stats {
 
 type SortKey = 'student_id' | 'major' | 'count' | 'ch';
 type SortDir = 'asc' | 'desc';
-type TabKey = 'overview' | 'students' | 'visitors' | 'logs' | 'ai-usage' | 'resources' | 'users' | 'content' | 'curriculum';
+type TabKey = 'overview' | 'students' | 'visitors' | 'features' | 'logs' | 'ai-usage' | 'resources' | 'users' | 'content' | 'curriculum' | 'courses' | 'majors' | 'pages' | 'calendar' | 'announcements' | 'switches';
 
 /* ═══════════════════════════════════════════════════════════════════
    Design Tokens
@@ -160,11 +172,6 @@ function timeAgo(dateStr: string) {
     const hours = Math.floor(mins / 60);
     if (hours < 24) return `${hours}h ago`;
     return `${Math.floor(hours / 24)}d ago`;
-}
-
-function pctChange(current: number, previous: number) {
-    if (previous === 0) return current > 0 ? 100 : 0;
-    return Math.round(((current - previous) / previous) * 100);
 }
 
 function getProgressBarColor(pct: number) {
@@ -237,7 +244,7 @@ function useCountUp(target: number, duration = 1400) {
             const progress = Math.min(elapsed / duration, 1);
             const eased = 1 - Math.pow(1 - progress, 3);
             setValue(Math.round(eased * target));
-            if (progress < 1) requestAnimationFrame(step);
+            if (progress < 1) rafId = requestAnimationFrame(step);
         };
         rafId = requestAnimationFrame(step);
         return () => {
@@ -261,11 +268,13 @@ export default function Dashboard() {
 
 function DashboardInner() {
     const adminSecret = useAdminSecret();
+    const lockAdmin = useAdminLock();
+    const [fetchError, setFetchError] = useState<string | null>(null);
     const [stats, setStats] = useState<Stats | null>(null);
     const [loading, setLoading] = useState(true);
     const searchParams = useSearchParams();
     const tabParam = searchParams.get('tab');
-    const VALID_TABS: TabKey[] = ['overview', 'students', 'visitors', 'ai-usage', 'resources', 'users', 'content', 'curriculum', 'logs'];
+    const VALID_TABS: TabKey[] = ['overview', 'students', 'visitors', 'features', 'ai-usage', 'resources', 'users', 'content', 'pages', 'calendar', 'announcements', 'switches', 'majors', 'courses', 'curriculum', 'logs'];
     const tab: TabKey = VALID_TABS.includes(tabParam as TabKey) ? (tabParam as TabKey) : 'overview';
     const [refreshing, setRefreshing] = useState(false);
     const [lastFetched, setLastFetched] = useState<Date | null>(null);
@@ -274,6 +283,26 @@ function DashboardInner() {
     const [sortDir, setSortDir] = useState<SortDir>('desc');
     const [majorFilter, setMajorFilter] = useState<string>('all');
     const [resettingAiUsage, setResettingAiUsage] = useState(false);
+    const [analytics, setAnalytics] = useState<Analytics | null>(null);
+    const [analyticsDays, setAnalyticsDays] = useState(7);
+
+    // Real usage analytics, loaded next to the stats (failures never block the dashboard).
+    const fetchAnalytics = useCallback(async () => {
+        if (!adminSecret) return;
+        try {
+            const res = await fetch(`/api/admin/analytics?days=${analyticsDays}`, {
+                headers: { 'x-admin-secret': adminSecret },
+                cache: 'no-store',
+            });
+            if (res.ok) setAnalytics(await res.json());
+        } catch { /* keep the last data */ }
+    }, [adminSecret, analyticsDays]);
+
+    useEffect(() => {
+        void fetchAnalytics();
+        const interval = setInterval(() => void fetchAnalytics(), 30_000);
+        return () => clearInterval(interval);
+    }, [fetchAnalytics]);
 
     const fetchData = useCallback(async (silent = false) => {
         if (!adminSecret) return;
@@ -284,17 +313,31 @@ function DashboardInner() {
                 headers: { 'x-admin-secret': adminSecret },
                 cache: 'no-store',
             });
+            if (res.status === 401 || res.status === 403) {
+                // Wrong or rotated secret: forget it and show the gate again.
+                lockAdmin();
+                return;
+            }
+            if (!res.ok) {
+                // Keep the last good stats; an error body is not stats.
+                setFetchError(`Could not refresh stats (${res.status}).`);
+                return;
+            }
             const data = await res.json();
             setStats(data);
+            setFetchError(null);
             setLastFetched(new Date());
-        } catch { /* ignore */ }
-        setLoading(false);
-        setRefreshing(false);
-    }, [adminSecret]);
+        } catch {
+            setFetchError('Could not reach the server.');
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    }, [adminSecret, lockAdmin]);
 
     const resetAiUsage = useCallback(async () => {
         if (!adminSecret) return;
-        if (!globalThis.confirm('Reset AI usage for all accounts? This clears the daily usage history for every user.')) return;
+        if (!globalThis.confirm("Reset today's AI allowance for all accounts? Usage history is kept.")) return;
 
         setResettingAiUsage(true);
         try {
@@ -365,20 +408,24 @@ function DashboardInner() {
     const majors = Object.entries(stats.majorCounts).sort((a, b) => b[1] - a[1]);
     const progress = Object.entries(stats.progressDistribution);
     const maxProgress = Math.max(...Object.values(stats.progressDistribution), 1);
-    const maxTraffic = Math.max(...stats.trafficByDay.map(d => d.count), 1);
-    const totalDeviceCount = (Array.isArray(stats.deviceBreakdown) ? stats.deviceBreakdown : []).reduce((s, d: DeviceEntry) => s + d.count, 0) || 1;
-    const weekChange = pctChange(stats.thisWeekVisits, stats.lastWeekVisits);
     const allMajorKeys = Object.keys(stats.majorCounts).sort((a, b) => a.localeCompare(b));
 
     const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
         { key: 'overview', label: 'Overview', icon: <BarChart3 className="w-3.5 h-3.5" /> },
         { key: 'students', label: 'Students', icon: <GraduationCap className="w-3.5 h-3.5" /> },
         { key: 'visitors', label: 'Visitors', icon: <Eye className="w-3.5 h-3.5" /> },
+        { key: 'features', label: 'Features', icon: <Activity className="w-3.5 h-3.5" /> },
         { key: 'ai-usage', label: 'AI Usage', icon: <Zap className="w-3.5 h-3.5" /> },
         { key: 'resources', label: 'Resources', icon: <Shield className="w-3.5 h-3.5" /> },
         { key: 'users', label: 'Users', icon: <Users className="w-3.5 h-3.5" /> },
         { key: 'content', label: 'Content', icon: <FileText className="w-3.5 h-3.5" /> },
-        { key: 'curriculum', label: 'Curriculum', icon: <BookOpen className="w-3.5 h-3.5" /> },
+        { key: 'pages', label: 'Site pages', icon: <FileText className="w-3.5 h-3.5" /> },
+        { key: 'calendar', label: 'Calendar', icon: <CalendarDays className="w-3.5 h-3.5" /> },
+        { key: 'announcements', label: 'Announcements', icon: <Megaphone className="w-3.5 h-3.5" /> },
+        { key: 'switches', label: 'Feature switches', icon: <Power className="w-3.5 h-3.5" /> },
+        { key: 'majors', label: 'Majors', icon: <GraduationCap className="w-3.5 h-3.5" /> },
+        { key: 'courses', label: 'Courses', icon: <BookOpen className="w-3.5 h-3.5" /> },
+        { key: 'curriculum', label: 'Student courses', icon: <BookOpen className="w-3.5 h-3.5" /> },
         { key: 'logs', label: 'Logs', icon: <Terminal className="w-3.5 h-3.5" /> },
     ];
 
@@ -395,6 +442,9 @@ function DashboardInner() {
                         <p className="text-[#5a6472] text-xs mt-1.5 font-medium">
                             {lastFetched ? `Updated ${timeAgo(lastFetched.toISOString())} · Auto-refreshes every 10s` : 'Loading...'}
                         </p>
+                        {fetchError && (
+                            <p role="status" className="text-[#dc4835] text-xs mt-1 font-semibold">{fetchError} Showing the last loaded data.</p>
+                        )}
                     </div>
                     <div className="flex items-center gap-3">
                         <div className="flex items-center gap-1.5">
@@ -402,7 +452,9 @@ function DashboardInner() {
                                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
                             </span>
-                            <span className="text-xs font-semibold text-emerald-600">Live</span>
+                            <span className="text-xs font-semibold text-emerald-600" title="Visitors active in the last 5 minutes">
+                                {analytics ? `${analytics.live} online now` : 'Live'}
+                            </span>
                         </div>
                         <button onClick={() => fetchData(true)} disabled={refreshing}
                             className="group flex items-center gap-2 text-[11px] font-semibold text-[#5a6472] hover:text-[#222d32] transition-all duration-300 px-4 py-2.5 rounded-xl
@@ -430,7 +482,7 @@ function DashboardInner() {
                 <AnimatePresence mode="wait">
                     {tab === 'overview' && (
                         <motion.div key="overview" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
-                            <OverviewTab stats={stats} majors={majors} progress={progress} maxProgress={maxProgress} maxTraffic={maxTraffic} weekChange={weekChange} />
+                            <OverviewTab stats={stats} majors={majors} progress={progress} maxProgress={maxProgress} analytics={analytics} />
                         </motion.div>
                     )}
                     {tab === 'students' && (
@@ -440,7 +492,12 @@ function DashboardInner() {
                     )}
                     {tab === 'visitors' && (
                         <motion.div key="visitors" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
-                            <VisitorsTab stats={stats} totalDeviceCount={totalDeviceCount} />
+                            <VisitorsTab analytics={analytics} days={analyticsDays} setDays={setAnalyticsDays} />
+                        </motion.div>
+                    )}
+                    {tab === 'features' && (
+                        <motion.div key="features" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
+                            <FeaturesTab analytics={analytics} days={analyticsDays} setDays={setAnalyticsDays} />
                         </motion.div>
                     )}
                     {tab === 'ai-usage' && (
@@ -461,6 +518,36 @@ function DashboardInner() {
                     {tab === 'content' && (
                         <motion.div key="content" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
                             <ContentTab adminSecret={adminSecret} />
+                        </motion.div>
+                    )}
+                    {tab === 'pages' && (
+                        <motion.div key="pages" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
+                            <PagesTab adminSecret={adminSecret} />
+                        </motion.div>
+                    )}
+                    {tab === 'calendar' && (
+                        <motion.div key="calendar" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
+                            <CalendarTab adminSecret={adminSecret} />
+                        </motion.div>
+                    )}
+                    {tab === 'announcements' && (
+                        <motion.div key="announcements" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
+                            <AnnouncementsTab adminSecret={adminSecret} />
+                        </motion.div>
+                    )}
+                    {tab === 'switches' && (
+                        <motion.div key="switches" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
+                            <FeatureSwitchesTab adminSecret={adminSecret} />
+                        </motion.div>
+                    )}
+                    {tab === 'majors' && (
+                        <motion.div key="majors" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
+                            <MajorsTab adminSecret={adminSecret} />
+                        </motion.div>
+                    )}
+                    {tab === 'courses' && (
+                        <motion.div key="courses" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="space-y-6">
+                            <CourseCatalogTab adminSecret={adminSecret} />
                         </motion.div>
                     )}
                     {tab === 'curriculum' && (
@@ -486,22 +573,24 @@ function DashboardInner() {
    Overview Tab
    ═══════════════════════════════════════════════════════════════════ */
 
-function OverviewTab({ stats, majors, progress, maxProgress, maxTraffic, weekChange }: Readonly<{
+function OverviewTab({ stats, majors, progress, maxProgress, analytics }: Readonly<{
     stats: Stats; majors: [string, number][]; progress: [string, number][];
-    maxProgress: number; maxTraffic: number; weekChange: number;
+    maxProgress: number; analytics: Analytics | null;
 }>) {
     const animStudents = useCountUp(stats.totalStudents);
-    const animVisitors = useCountUp(stats.totalVisitors);
+    const animVisitors = useCountUp(analytics?.kpis.visitors ?? 0);
     const animCourses = useCountUp(stats.totalCompletedCourses);
-    const weekBadge = weekChange === 0 ? undefined : { value: `${weekChange > 0 ? '+' : ''}${weekChange}%`, positive: weekChange > 0 };
+    const trend: TrafficDay[] = (analytics?.trend ?? []).map(t => ({ date: t.date, count: t.visitors }));
+    const maxTraffic = Math.max(...trend.map(d => d.count), 1);
+    const periodLabel = analytics ? (analytics.days === 1 ? 'Last 24 hours' : `Last ${analytics.days} days`) : '';
 
     return (
         <>
             {/* Stat Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
                 <StatCard icon={<Users className="w-4 h-4" />} label="Total Students" value={animStudents} gradient="from-[#dc4835]/20 to-[#dc4835]/5" iconBg="#7c3aed" delay={0} />
-                <StatCard icon={<Eye className="w-4 h-4" />} label="Total Visits" value={animVisitors} gradient="from-blue-500/20 to-cyan-500/5" iconBg="#2563eb" delay={0.04}
-                    badge={weekBadge} />
+                <StatCard icon={<Eye className="w-4 h-4" />} label={`Visitors (${analytics?.days ?? 7}d)`} value={animVisitors} gradient="from-blue-500/20 to-cyan-500/5" iconBg="#2563eb" delay={0.04}
+                    badge={changeBadge(analytics?.change.visitors)} />
                 <StatCard icon={<BookOpen className="w-4 h-4" />} label="Courses Done" value={animCourses} gradient="from-blue-500/20 to-indigo-500/5" iconBg="#4f46e5" delay={0.08} />
                 <StatCard icon={<BarChart3 className="w-4 h-4" />} label="Avg Progress" value={`${stats.avgWeightedProgress || 0}%`} gradient="from-rose-500/20 to-pink-500/5" iconBg="#e11d48" delay={0.12} />
                 <StatCard icon={<Flame className="w-4 h-4" />} label="Avg CGPA" value={(stats.avgCgpa || 0).toFixed(2)} gradient="from-emerald-500/20 to-teal-500/5" iconBg="#10b981" delay={0.16} />
@@ -511,11 +600,11 @@ function OverviewTab({ stats, majors, progress, maxProgress, maxTraffic, weekCha
             {/* Traffic Chart — Professional SVG Area Chart */}
             <GlassCard delay={0.1}>
                 <div className="flex items-center justify-between mb-6">
-                    <CardHeader icon={<TrendingUp className="w-4 h-4" />} title="Visitor Traffic" iconColor="#60a5fa" />
-                    <span className="text-xs text-[#222d32]/90 font-medium px-2.5 py-1 rounded-lg bg-[#edf1f6]/30">Last 30 days</span>
+                    <CardHeader icon={<TrendingUp className="w-4 h-4" />} title="Unique visitors" iconColor="#60a5fa" />
+                    <span className="text-xs text-[#222d32]/90 font-medium px-2.5 py-1 rounded-lg bg-[#edf1f6]/30">{periodLabel}</span>
                 </div>
-                {stats.trafficByDay.length === 0 ? <Empty text="No visitor data yet" /> : (
-                    <AreaChart data={stats.trafficByDay} maxVal={maxTraffic} />
+                {trend.length === 0 ? <Empty text="No visitors recorded yet" /> : (
+                    <AreaChart data={trend} maxVal={maxTraffic} />
                 )}
             </GlassCard>
 
@@ -618,9 +707,9 @@ function OverviewTab({ stats, majors, progress, maxProgress, maxTraffic, weekCha
 
                 <GlassCard delay={0.3}>
                     <CardHeader icon={<Flame className="w-4 h-4" />} title="Activity Heatmap" iconColor="#fb923c"
-                        right={<span className="text-xs text-[#222d32]/90">Hour × Day</span>} />
+                        right={<span className="text-xs text-[#222d32]/90">Unique visitors · Amman time</span>} />
                     <div className="mt-4">
-                        <Heatmap data={stats.heatmap} />
+                        <Heatmap data={analytics?.heatmap ?? []} />
                     </div>
                 </GlassCard>
             </div>
@@ -975,98 +1064,241 @@ function LogsTab({ logs }: Readonly<{ logs: Record<string, unknown>[] }>) {
     );
 }
 
-function VisitorsTab({ stats, totalDeviceCount }: Readonly<{ stats: Stats; totalDeviceCount: number }>) {
+const PERIODS = [1, 7, 30, 90] as const;
+
+function PeriodPicker({ days, setDays }: Readonly<{ days: number; setDays: (d: number) => void }>) {
+    return (
+        <div className="flex items-center gap-1 p-1 rounded-xl border border-[#dde3ec] bg-white w-fit" role="group" aria-label="Period">
+            {PERIODS.map(d => (
+                <button key={d} type="button" onClick={() => setDays(d)} aria-pressed={days === d}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${days === d ? 'bg-[#dc4835] text-white' : 'text-[#5a6472] hover:text-[#222d32]'}`}>
+                    {d === 1 ? '24 hours' : `${d} days`}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function changeBadge(v: number | null | undefined, invert = false) {
+    if (v === null || v === undefined || v === 0) return undefined;
+    const good = invert ? v < 0 : v > 0;
+    return { value: `${v > 0 ? '+' : ''}${v}%`, positive: good };
+}
+
+function fmtDuration(sec: number | null | undefined) {
+    if (!sec) return '0s';
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m ? `${m}m ${s}s` : `${s}s`;
+}
+
+function BarList({ rows, valueLabel, color = '#dc4835' }: Readonly<{ rows: { label: string; value: number; extra?: string }[]; valueLabel: string; color?: string }>) {
+    const max = Math.max(...rows.map(r => r.value), 1);
+    if (rows.length === 0) return <Empty text="No data for this period yet" />;
+    return (
+        <div className="space-y-2.5">
+            {rows.map((r) => (
+                <div key={r.label}>
+                    <div className="flex items-center justify-between gap-3 mb-1">
+                        <span className="text-xs text-[#222d32]/90 font-medium truncate">{r.label}</span>
+                        <span className="text-xs font-mono text-[#222d32]/85 tabular-nums shrink-0">
+                            {r.value} {valueLabel}{r.extra ? ` · ${r.extra}` : ''}
+                        </span>
+                    </div>
+                    <div className="h-1.5 bg-[#edf1f6] rounded-full overflow-hidden">
+                        <div className="h-full rounded-full" style={{ width: `${Math.max(2, (r.value / max) * 100)}%`, background: color }} />
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function TrackingNote({ analytics }: Readonly<{ analytics: Analytics }>) {
+    return (
+        <p className="text-[11px] text-[#5a6472]">
+            Real visitors, counted with a first-party cookie (no IP stored). Times are Amman time.
+            {analytics.trackingSince ? ` Tracking since ${new Date(analytics.trackingSince).toLocaleDateString()}.` : ' No data collected yet.'}
+            {' '}Older beacon rows: {analytics.legacyVisits.total.toLocaleString()} (kept, not shown in these charts).
+        </p>
+    );
+}
+
+function VisitorsTab({ analytics, days, setDays }: Readonly<{ analytics: Analytics | null; days: number; setDays: (d: number) => void }>) {
+    if (!analytics) return <Empty text="Loading analytics…" />;
+    const k = analytics.kpis, c = analytics.change;
+    const trend: TrafficDay[] = analytics.trend.map(t => ({ date: t.date, count: t.visitors }));
+    const maxTrend = Math.max(...trend.map(t => t.count), 1);
     return (
         <>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <PeriodPicker days={days} setDays={setDays} />
+                <TrackingNote analytics={analytics} />
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <StatCard icon={<Eye className="w-4 h-4" />} label="Unique visitors" value={k.visitors} gradient="from-blue-500/20 to-cyan-500/5" iconBg="#2563eb" delay={0} badge={changeBadge(c.visitors)} />
+                <StatCard icon={<Activity className="w-4 h-4" />} label="Sessions" value={k.sessions} gradient="from-indigo-500/20 to-blue-500/5" iconBg="#4f46e5" delay={0.03} badge={changeBadge(c.sessions)} />
+                <StatCard icon={<GraduationCap className="w-4 h-4" />} label="Signed-in students" value={k.students} gradient="from-[#dc4835]/20 to-[#dc4835]/5" iconBg="#dc4835" delay={0.06} badge={changeBadge(c.students)} />
+                <StatCard icon={<Users className="w-4 h-4" />} label="New visitors" value={k.newVisitors} gradient="from-emerald-500/20 to-teal-500/5" iconBg="#10b981" delay={0.09} badge={changeBadge(c.newVisitors)} />
+                <StatCard icon={<Clock className="w-4 h-4" />} label="Avg engaged / session" value={fmtDuration(k.avgEngagedSec)} gradient="from-orange-500/20 to-yellow-500/5" iconBg="#f59e0b" delay={0.12} badge={changeBadge(c.avgEngagedSec)} />
+                <StatCard icon={<BarChart3 className="w-4 h-4" />} label="Pages / session" value={k.pagesPerSession} gradient="from-violet-500/20 to-purple-500/5" iconBg="#7c3aed" delay={0.15} badge={changeBadge(c.pagesPerSession)} />
+                <StatCard icon={<ArrowDown className="w-4 h-4" />} label="Bounce rate" value={`${k.bounceRate}%`} gradient="from-rose-500/20 to-pink-500/5" iconBg="#e11d48" delay={0.18} badge={changeBadge(c.bounceRate, true)} />
+                <StatCard icon={<Flame className="w-4 h-4" />} label="Active students (D / W / M)" value={`${analytics.activeStudents.dau} / ${analytics.activeStudents.wau} / ${analytics.activeStudents.mau}`} gradient="from-amber-500/20 to-orange-500/5" iconBg="#ea580c" delay={0.21} />
+            </div>
+
+            <GlassCard delay={0.05}>
+                <div className="flex items-center justify-between mb-6">
+                    <CardHeader icon={<TrendingUp className="w-4 h-4" />} title="Unique visitors per day" iconColor="#60a5fa" />
+                    <span className="text-xs text-[#222d32]/90 font-medium px-2.5 py-1 rounded-lg bg-[#edf1f6]/30">Amman days</span>
+                </div>
+                {trend.length === 0 ? <Empty text="No visitors in this period yet" /> : <AreaChart data={trend} maxVal={maxTrend} />}
+            </GlassCard>
+
+            <GlassCard delay={0.08}>
+                <CardHeader icon={<Flame className="w-4 h-4" />} title="When students use MUBXAI" iconColor="#fb923c"
+                    right={<span className="text-xs text-[#222d32]/90">Unique visitors · Amman time</span>} />
+                <div className="mt-4"><Heatmap data={analytics.heatmap} /></div>
+            </GlassCard>
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <GlassCard delay={0.05} scrollable>
-                    <div className="sticky top-0 z-10 pb-4 -mt-1"
-                        style={{ background: 'linear-gradient(180deg, #ffffff 80%, transparent 100%)' }}>
-                        <CardHeader icon={<Monitor className="w-4 h-4" />} title="Devices & Browsers" iconColor="#22d3ee"
-                            right={<span className="text-xs text-[#222d32]/90 font-mono tabular-nums">{stats.deviceBreakdown.length}</span>} />
-                    </div>
-                    <div className="space-y-3.5">
-                        {stats.deviceBreakdown.map((d, i) => {
-                            const pct = Math.round((d.count / totalDeviceCount) * 100);
-                            const isMobile = /ios|android/i.test(d.os);
-                            return (
-                                <div key={`${d.os}-${d.browser}`} className="group hover:bg-[#edf1f6]/30 rounded-xl px-2 py-1.5 -mx-1 transition-all duration-200 cursor-default">
-                                    <div className="flex items-center justify-between mb-1.5">
-                                        <div className="flex items-center gap-2">
-                                            {isMobile ? <Smartphone className="w-3.5 h-3.5 text-[#5a6472]" /> : <Globe className="w-3.5 h-3.5 text-[#5a6472]" />}
-                                            <span className="text-xs text-[#222d32]/85 font-medium">{d.os} · {d.browser}</span>
-                                        </div>
-                                        <span className="text-xs font-mono text-[#222d32]/85 tabular-nums">{d.count} ({pct}%)</span>
-                                    </div>
-                                    <div className="h-1.5 bg-[#edf1f6]/30 rounded-full overflow-hidden">
-                                        <motion.div initial={{ width: 0 }} animate={{ width: `${pct}%` }}
-                                            transition={{ duration: 0.7, delay: i * 0.04 }}
-                                            className="h-full rounded-full"
-                                            style={{ background: 'linear-gradient(90deg, rgba(34,211,238,0.5), rgba(34,211,238,0.8))', boxShadow: '0 0 10px rgba(34,211,238,0.2)' }} />
-                                    </div>
-                                </div>
-                            );
-                        })}
-                        {stats.deviceBreakdown.length === 0 && <Empty text="No device data" />}
+                <GlassCard delay={0.1} scrollable>
+                    <CardHeader icon={<FileText className="w-4 h-4" />} title="Top pages" iconColor="#22d3ee" />
+                    <div className="mt-4">
+                        <BarList valueLabel="visitors" color="#22d3ee"
+                            rows={analytics.topPages.map(p => ({ label: p.name, value: p.visitors, extra: `${p.views} views${p.avgEngagedSec != null ? ` · ${fmtDuration(p.avgEngagedSec)}` : ''}` }))} />
                     </div>
                 </GlassCard>
-
-                <GlassCard delay={0.1} scrollable>
-                    <div className="sticky top-0 z-10 pb-4 -mt-1"
-                        style={{ background: 'linear-gradient(180deg, #ffffff 80%, transparent 100%)' }}>
-                        <CardHeader icon={<Clock className="w-4 h-4" />} title="Recent Activity" iconColor="#fb7185"
-                            right={<span className="text-xs text-[#222d32]/90 font-mono tabular-nums">{stats.recentActivity.length}</span>} />
+                <GlassCard delay={0.12} scrollable>
+                    <CardHeader icon={<ArrowUp className="w-4 h-4" />} title="Entry pages" iconColor="#a78bfa" />
+                    <div className="mt-4">
+                        <BarList valueLabel="sessions" color="#a78bfa" rows={analytics.entryPages.map(p => ({ label: p.name, value: p.sessions }))} />
                     </div>
-                    <div className="space-y-1">
-                        {stats.recentActivity.map((act, i) => {
-                            const icon = <Activity className="w-3 h-3 text-blue-600" />;
-                            const iconBg = 'rgba(59,130,246,0.1)';
-                            const borderColor = 'rgba(59,130,246,0.15)';
-
-                            return (
-                                <motion.div key={`${act.student_id}-${act.time}-${i}`} initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.02 }}
-                                    className="group flex flex-col gap-2 p-3 rounded-xl hover:bg-[#edf1f6]/30 border border-transparent hover:border-[#dde3ec] transition-all duration-200 cursor-default">
-                                    <div className="flex items-start gap-3">
-                                        <div className="mt-0.5 w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                                            style={{ background: `linear-gradient(135deg, ${iconBg}, transparent)`, border: `1px solid ${borderColor}` }}>
-                                            {icon}
-                                        </div>
-                                        <div className="min-w-0 flex-1">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <p className="text-xs text-[#222d32]/80 font-medium truncate">
-                                                    <span className="font-mono text-[#222d32]/85">{act.student_id === 'Anonymous' ? 'Anon' : `${act.student_id}`}</span>{' '}
-                                                    • {act.ip}
-                                                </p>
-                                                <p className="text-xs text-[#222d32]/80 tabular-nums shrink-0">{timeAgo(act.time)}</p>
-                                            </div>
-                                            <p className="text-[11px] text-[#222d32]/85 mt-0.5 font-semibold">
-                                                {act.detail}
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <div className="flex flex-wrap gap-2 ml-10">
-                                        <span className="px-1.5 py-0.5 rounded bg-[#edf1f6]/30 text-[11px] text-[#222d32]/85 font-medium">
-                                            {act.os} · {act.browser}
-                                        </span>
-                                        {act.vendor && (
-                                            <span className="px-1.5 py-0.5 rounded bg-[#edf1f6]/30 text-[11px] text-[#222d32]/85 font-medium">
-                                                {act.vendor}
-                                            </span>
-                                        )}
-                                    </div>
-                                </motion.div>
-                            );
-                        })}
-                        {stats.recentActivity.length === 0 && <Empty text="No activity" />}
+                </GlassCard>
+                <GlassCard delay={0.14} scrollable>
+                    <CardHeader icon={<Globe className="w-4 h-4" />} title="Where visitors come from" iconColor="#10b981" />
+                    <div className="mt-4">
+                        <BarList valueLabel="sessions" color="#10b981" rows={analytics.sources.map(s => ({ label: s.source, value: s.sessions }))} />
+                    </div>
+                </GlassCard>
+                <GlassCard delay={0.16}>
+                    <CardHeader icon={<Activity className="w-4 h-4" />} title="Funnel" iconColor="#dc4835"
+                        right={<span className="text-xs text-[#222d32]/90">Visitors who reached each step</span>} />
+                    <div className="mt-4">
+                        <BarList valueLabel="visitors" rows={analytics.funnel.map(f => ({ label: f.step, value: f.visitors }))} />
                     </div>
                 </GlassCard>
             </div>
 
-            <GlassCard delay={0.15}>
-                <CardHeader icon={<Flame className="w-4 h-4" />} title="Visitor Heatmap" iconColor="#fb923c"
-                    right={<span className="text-xs text-[#222d32]/90">Activity by hour and day</span>} />
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+                {([
+                    ['Devices', analytics.breakdown.device, <Smartphone key="d" className="w-4 h-4" />],
+                    ['Operating systems', analytics.breakdown.os, <Monitor key="o" className="w-4 h-4" />],
+                    ['Browsers', analytics.breakdown.browser, <Globe key="b" className="w-4 h-4" />],
+                    ['Countries', analytics.breakdown.country, <Globe key="c" className="w-4 h-4" />],
+                ] as const).map(([title, rows, icon], i) => (
+                    <GlassCard key={title} delay={0.18 + i * 0.02}>
+                        <CardHeader icon={icon} title={title} iconColor="#64748b" />
+                        <div className="mt-4">
+                            <BarList valueLabel="" color="#64748b" rows={rows.map(r => ({ label: r.label, value: r.visitors }))} />
+                        </div>
+                    </GlassCard>
+                ))}
+            </div>
+
+            <GlassCard delay={0.25}>
+                <CardHeader icon={<Users className="w-4 h-4" />} title="Do visitors come back?" iconColor="#2563eb"
+                    right={<span className="text-xs text-[#222d32]/90">Share of each week&apos;s new visitors seen again</span>} />
+                {analytics.retention.length === 0 ? <Empty text="Not enough data yet" /> : (
+                    <div className="overflow-x-auto mt-4">
+                        <table className="w-full text-xs">
+                            <thead><tr className="text-left"><Th>First week</Th><Th>New</Th><Th>Week 1</Th><Th>Week 2</Th><Th>Week 3</Th><Th>Week 4</Th></tr></thead>
+                            <tbody>
+                                {analytics.retention.map(r => (
+                                    <tr key={r.week} className="border-t border-[#dde3ec]">
+                                        <td className="py-2 pr-4 font-mono">{r.week}</td>
+                                        <td className="py-2 pr-4 tabular-nums">{r.size}</td>
+                                        {[r.w1, r.w2, r.w3, r.w4].map((v, i) => {
+                                            const pct = r.size ? Math.round((v / r.size) * 100) : 0;
+                                            return (
+                                                <td key={`${r.week}-${i}`} className="py-2 pr-4 tabular-nums">
+                                                    <span className="px-2 py-0.5 rounded" style={{ background: `rgba(37,99,235,${0.06 + pct / 130})` }}>{pct}%</span>
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </GlassCard>
+        </>
+    );
+}
+
+const SERVER_EVENT_LABELS: Record<string, string> = {
+    progress_save: 'Saved tracker progress', major_select: 'Chose / changed major', cohort_change: 'Set study plan',
+    course_create: 'Planner: added a course', course_update: 'Planner: edited a course', course_delete: 'Planner: deleted a course',
+    semester_create: 'Planner: created a semester', semester_delete: 'Planner: deleted a semester',
+    note_create: 'Semester note', notes_update: 'Course note saved', study_session: 'Study session logged',
+    ai_usage: 'AI call answered', resource_upload: 'Resource uploaded', resource_report: 'Resource reported',
+    calendar_connect: 'Google Calendar connected', calendar_sync: 'Google Calendar synced',
+    login: 'Signed in (student ID)', register: 'Claimed a student ID',
+};
+
+function FeaturesTab({ analytics, days, setDays }: Readonly<{ analytics: Analytics | null; days: number; setDays: (d: number) => void }>) {
+    if (!analytics) return <Empty text="Loading analytics…" />;
+    const tracked = analytics.trackingSince ? new Date(analytics.trackingSince) : null;
+    const trackedDays = tracked ? (Date.now() - tracked.getTime()) / 86_400_000 : 0;
+    const maxUsers = Math.max(...analytics.features.map(f => f.users), 1);
+    return (
+        <>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <PeriodPicker days={days} setDays={setDays} />
+                <TrackingNote analytics={analytics} />
+            </div>
+
+            <GlassCard delay={0.05}>
+                <CardHeader icon={<Zap className="w-4 h-4" />} title="Feature usage (clicks and opens)" iconColor="#dc4835"
+                    right={<span className="text-xs text-[#222d32]/90">People = signed-in students + anonymous visitors</span>} />
+                <div className="overflow-x-auto mt-4">
+                    <table className="w-full text-xs">
+                        <thead><tr className="text-left"><Th>Feature</Th><Th>People</Th><Th>Uses</Th><Th>Last used</Th><Th>Status</Th></tr></thead>
+                        <tbody>
+                            {analytics.features.map(f => {
+                                // Only call something unused once we've collected for at least 14 days.
+                                const idle = f.lastUsed ? (Date.now() - new Date(f.lastUsed).getTime()) / 86_400_000 : Infinity;
+                                let status: { text: string; cls: string };
+                                if (trackedDays < 14) status = { text: 'Collecting…', cls: 'bg-slate-100 text-slate-600' };
+                                else if (idle > 30) status = { text: 'Unused 30+ days — review', cls: 'bg-red-50 text-red-700' };
+                                else if (f.users <= 2) status = { text: 'Rarely used', cls: 'bg-amber-50 text-amber-700' };
+                                else status = { text: 'In use', cls: 'bg-emerald-50 text-emerald-700' };
+                                return (
+                                    <tr key={f.key} className="border-t border-[#dde3ec]">
+                                        <td className="py-2 pr-4">
+                                            <div className="font-medium text-[#222d32]">{f.label}</div>
+                                            <div className="h-1 mt-1 bg-[#edf1f6] rounded-full overflow-hidden w-40">
+                                                <div className="h-full bg-[#dc4835] rounded-full" style={{ width: `${(f.users / maxUsers) * 100}%` }} />
+                                            </div>
+                                        </td>
+                                        <td className="py-2 pr-4 tabular-nums font-bold">{f.users}</td>
+                                        <td className="py-2 pr-4 tabular-nums">{f.events}</td>
+                                        <td className="py-2 pr-4 text-[#5a6472]">{f.lastUsed ? timeAgo(String(f.lastUsed)) : 'never'}</td>
+                                        <td className="py-2 pr-4"><span className={`px-2 py-0.5 rounded-md font-semibold ${status.cls}`}>{status.text}</span></td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            </GlassCard>
+
+            <GlassCard delay={0.1}>
+                <CardHeader icon={<Database className="w-4 h-4" />} title="Completed actions (saved on the server)" iconColor="#4f46e5"
+                    right={<span className="text-xs text-[#222d32]/90">Also counts activity from before the new tracking</span>} />
                 <div className="mt-4">
-                    <Heatmap data={stats.heatmap} />
+                    <BarList valueLabel="times" color="#4f46e5"
+                        rows={analytics.serverEvents.map(e => ({ label: SERVER_EVENT_LABELS[e.kind] ?? e.kind, value: e.events, extra: `${e.users} people` }))} />
                 </div>
             </GlassCard>
         </>
@@ -1809,7 +2041,7 @@ function Heatmap({ data }: Readonly<{ data: HeatmapCell[] }>) {
                                 initial={{ opacity: 0, scale: 0.5 }}
                                 animate={{ opacity: 1, scale: 1 }}
                                 transition={{ delay: dayIdx * 0.02 + hourIdx * 0.003, duration: 0.2 }}
-                                title={`${DAYS[dayIdx]} ${hourIdx}:00 — ${count} visits`}
+                                title={`${DAYS[dayIdx]} ${hourIdx}:00 — ${count} visitors`}
                                 className="flex-1 aspect-square rounded-sm cursor-default transition-transform duration-200 hover:scale-150 hover:z-10"
                                 style={{
                                     background: count === 0

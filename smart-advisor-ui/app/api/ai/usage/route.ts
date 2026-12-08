@@ -10,9 +10,9 @@ export async function GET(request: NextRequest) {
     const user = await resolveAuthenticatedUser(session);
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
-    // Per-button limits (2 each) - dev email gets unlimited
-    const suggestQuota = await checkDailyAiUsageLimit(user.id, 'suggest-courses', 2, user.email || undefined);
-    const scheduleQuota = await checkDailyAiUsageLimit(user.id, 'generate-schedule', 2, user.email || undefined);
+    // Per-button limits (admin's ai.dailyLimit each) - dev email gets unlimited outside production
+    const suggestQuota = await checkDailyAiUsageLimit(user.id, 'suggest-courses', user.email || undefined);
+    const scheduleQuota = await checkDailyAiUsageLimit(user.id, 'generate-schedule', user.email || undefined);
 
     return NextResponse.json({
         usage: {

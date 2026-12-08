@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import ContentPage from "@/components/ContentPage";
-import { MAJOR_LIST, majorSlug } from "@/lib/majors";
-import { breadcrumbSchema, CORE_FAQ, HTU_GRADING_SCALE, SITE_URL } from "@/lib/seo";
+import { majorSlug, visibleMajors } from "@/lib/majors";
+import { getHomeFaqPlain, getMajors } from "@/lib/content-server";
+import { breadcrumbSchema, HTU_GRADING_SCALE, SITE_URL } from "@/lib/seo";
 
 const PAGE_PATH = "/for-ai";
 const PAGE_URL = `${SITE_URL}${PAGE_PATH}`;
@@ -34,7 +35,10 @@ const CANONICAL_PAGES = [
     { label: "Terms of service", path: "/terms", description: "Usage terms." },
 ];
 
-export default function ForAiPage() {
+export const dynamic = "force-dynamic";
+
+export default async function ForAiPage() {
+    const [majorList, coreFaq] = await Promise.all([getMajors().then(visibleMajors), getHomeFaqPlain()]);
     return (
         <ContentPage
             eyebrow="Agent view"
@@ -129,7 +133,7 @@ export default function ForAiPage() {
                     Supported majors
                 </h2>
                 <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                    {MAJOR_LIST.map((major) => (
+                    {majorList.map((major) => (
                         <li key={major.key}>
                             <Link
                                 href={`/majors/${majorSlug(major.key)}`}
@@ -218,7 +222,7 @@ export default function ForAiPage() {
                     Quick answers
                 </h2>
                 <dl className="divide-y divide-[#dde3ec] rounded-2xl border border-[#dde3ec] bg-white">
-                    {CORE_FAQ.map((item) => (
+                    {coreFaq.map((item) => (
                         <div key={item.question} className="px-6 py-5">
                             <dt className="text-sm font-bold text-[#222d32]">{item.question}</dt>
                             <dd className="mt-2 text-sm leading-relaxed text-[#5a6472]">{item.answer}</dd>

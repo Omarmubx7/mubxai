@@ -3,12 +3,18 @@ import { getSession } from "@/lib/session-server";
 import { getCourseNotes, saveCourseNotes, initDB, createAdminLog } from "@/lib/database";
 import { updateCourseNotesSchema } from "@/lib/schemas/api";
 import { validationErrorResponse } from "@/lib/validation";
+import { featureOff } from "@/lib/features-server";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ courseId: string }> }) {
+    const featureGate = await featureOff("notes");
+    if (featureGate) return featureGate;
   const session = await getSession();
   if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const studentId = session.user.student_id || session.user.email || 'unknown';
+  // Never fall back to a shared key: every account without a student ID or
+  // email used to read and write the same "unknown" notes.
+  const studentId = session.user.student_id || session.user.email || (session.user.db_id ? `user:${session.user.db_id}` : null);
+  if (!studentId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { courseId } = await params;
   const normalizedCourseId = String(courseId).trim().toUpperCase();
 
@@ -37,10 +43,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ cour
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ courseId: string }> }) {
+    const featureGate = await featureOff("notes");
+    if (featureGate) return featureGate;
   const session = await getSession();
   if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const studentId = session.user.student_id || session.user.email || 'unknown';
+  // Never fall back to a shared key: every account without a student ID or
+  // email used to read and write the same "unknown" notes.
+  const studentId = session.user.student_id || session.user.email || (session.user.db_id ? `user:${session.user.db_id}` : null);
+  if (!studentId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { courseId } = await params;
   const normalizedCourseId = String(courseId).trim().toUpperCase();
   const body = await req.json();

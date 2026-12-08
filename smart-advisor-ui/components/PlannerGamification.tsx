@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Trophy, Star, Target, Crown, Flame } from "lucide-react";
 import Link from "next/link";
 import { fetchWithRetry } from "@/lib/fetch-retry";
+import { useTrackWhen } from "@/lib/analytics";
 
 interface GamificationProfile {
     level: number;
@@ -36,6 +37,7 @@ interface GamificationStats {
 }
 
 export default function PlannerGamification() {
+    useTrackWhen("gamification_open", true);
     const { status } = useSession();
     const router = useRouter();
 
@@ -85,7 +87,7 @@ export default function PlannerGamification() {
 
     return (
         <div className="min-h-screen bg-[#edf1f6] text-[#222d32] selection:bg-[#dc4835]/30 font-sans pb-24">
-            <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4">
+            <header className="sticky top-[var(--announce-h,0px)] z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4">
                 <div className="max-w-7xl mx-auto flex items-center justify-between">
                     <div className="flex items-center gap-4">
                         <Link href="/planner" className="p-2 -ml-2 hover:bg-[#edf1f6] rounded-xl transition-all group">

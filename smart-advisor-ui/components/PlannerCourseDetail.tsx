@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import { useToast } from "./ui/Toast";
 import ThemeToggle from "@/components/ThemeToggle";
 import { fetchWithRetry, fetchJSON } from "@/lib/fetch-retry";
+import { useFeature, useFeatureOffMessage } from "@/components/SiteDataProvider";
 
 const CourseNotesEditor = dynamic(() => import("./CourseNotesEditor"), {
     ssr: false,
@@ -154,6 +155,9 @@ export default function PlannerCourseDetail({ courseId }: { readonly courseId: s
     const [duration, setDuration] = useState<number>(30);
     const [sessionType, setSessionType] = useState("reading");
     const [sessionNotes, setSessionNotes] = useState("");
+    const studyLogOn = useFeature("studyLog");
+    const notesOn = useFeature("notes");
+    const notesOffMessage = useFeatureOffMessage("notes");
     const [logging, setLogging] = useState(false);
 
     // Notes State
@@ -270,7 +274,8 @@ export default function PlannerCourseDetail({ courseId }: { readonly courseId: s
                     type: sessionType,
                     notes: sessionNotes || null
                 }),
-                retries: 2
+                // No retries: a retried POST can log the session twice.
+                retries: 0
             });
 
             if (res.ok) {
@@ -395,7 +400,7 @@ export default function PlannerCourseDetail({ courseId }: { readonly courseId: s
     return (
         <div className="min-h-screen bg-[#edf1f6] text-[#222d32] selection:bg-[#dc4835]/30 font-sans pb-24">
             {/* Header */}
-            <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4">
+            <header className="sticky top-[var(--announce-h,0px)] z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4">
                 <div className="max-w-7xl mx-auto flex items-center justify-between">
                     <div className="flex items-center gap-4">
                         <Link href={`/planner/semesters/${course.semester_id}`} className="p-2 -ml-2 hover:bg-[#edf1f6] rounded-xl transition-all group">
@@ -492,7 +497,7 @@ export default function PlannerCourseDetail({ courseId }: { readonly courseId: s
                                         <label htmlFor="courseStatus" className="text-xs font-bold text-[#5a6472]">Course Status</label>
                                         <select
                                             id="courseStatus" value={courseStatus} onChange={e => setCourseStatus(e.target.value)} disabled={!hasSemesterDateRange}
-                                            className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-emerald-500 transition-colors appearance-none"
+                                            className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-[#dc4835] focus:ring-2 focus:ring-[#dc4835]/15 transition-colors appearance-none"
                                         >
                                             <option value="planned" className="bg-white text-[#222d32]">Planned</option>
                                             <option value="in_progress" className="bg-white text-[#222d32]">In Progress</option>
@@ -563,7 +568,7 @@ export default function PlannerCourseDetail({ courseId }: { readonly courseId: s
                         </div>
 
                         {/* Log Session */}
-                        <div className="bg-white p-6 rounded-4xl border border-[#dde3ec]">
+                        {studyLogOn && <div className="bg-white p-6 rounded-4xl border border-[#dde3ec]">
                             <h2 className="text-sm font-bold uppercase tracking-widest text-[#5a6472] mb-4 flex items-center gap-2">
                                 <PlayCircle className="w-4 h-4" /> Log Session
                             </h2>
@@ -580,7 +585,7 @@ export default function PlannerCourseDetail({ courseId }: { readonly courseId: s
                                     <label htmlFor="sessionType" className="text-xs font-bold text-[#5a6472]">Activity Type</label>
                                     <select
                                         id="sessionType" value={sessionType} onChange={e => setSessionType(e.target.value)}
-                                        className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-blue-500 transition-colors appearance-none"
+                                        className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-[#dc4835] focus:ring-2 focus:ring-[#dc4835]/15 transition-colors appearance-none"
                                     >
                                         <option value="reading" className="bg-white text-[#222d32]">Reading / Lecturing</option>
                                         <option value="practice" className="bg-white text-[#222d32]">Practice / Homework</option>
@@ -604,10 +609,10 @@ export default function PlannerCourseDetail({ courseId }: { readonly courseId: s
                                     {!logging && <CheckCircle2 className="w-4 h-4" />}
                                 </button>
                             </div>
-                        </div>
+                        </div>}
 
                         {/* Recent Sessions */}
-                        <div className="bg-white p-6 rounded-4xl border border-[#dde3ec]">
+                        {studyLogOn && <div className="bg-white p-6 rounded-4xl border border-[#dde3ec]">
                             <h2 className="text-sm font-bold uppercase tracking-widest text-[#5a6472] mb-4 flex items-center gap-2">
                                 <History className="w-4 h-4" /> Recent Logs
                             </h2>
@@ -621,7 +626,7 @@ export default function PlannerCourseDetail({ courseId }: { readonly courseId: s
                                     <p className="text-[#5a6472] text-xs italic text-center py-4">No sessions logged yet.</p>
                                 )}
                             </div>
-                        </div>
+                        </div>}
                     </div>
 
                     {/* Right Column - Notes Wrapper */}
@@ -632,11 +637,15 @@ export default function PlannerCourseDetail({ courseId }: { readonly courseId: s
                             </h2>
                         </div>
                         <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#edf1f6]">
-                            <CourseNotesEditor
-                                courseTitle={course.name || course.code}
-                                value={courseContent ?? course.course_notes?.[0]?.content ?? "<p></p>"}
-                                onAutoSave={handleAutoSaveNotes}
-                            />
+                            {notesOn ? (
+                                <CourseNotesEditor
+                                    courseTitle={course.name || course.code}
+                                    value={courseContent ?? course.course_notes?.[0]?.content ?? "<p></p>"}
+                                    onAutoSave={handleAutoSaveNotes}
+                                />
+                            ) : (
+                                <p className="py-10 text-center text-sm text-[#5a6472]">{notesOffMessage}</p>
+                            )}
                         </div>
                     </div>
                 </div>

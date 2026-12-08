@@ -65,7 +65,7 @@ export default function PlannerSemesterList() {
     return (
         <div className="min-h-screen pb-24 bg-[#edf1f6] text-[#222d32] selection:bg-[#dc4835]/30">
             {/* Header */}
-            <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-4 sm:px-6 py-4 flex items-center justify-between gap-2">
+            <header className="sticky top-[var(--announce-h,0px)] z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-4 sm:px-6 py-4 flex items-center justify-between gap-2">
                 <div className="flex flex-col min-w-0">
                     <Link href="/planner" className="text-xs text-[#5a6472] uppercase tracking-widest font-bold hover:text-[#222d32] transition-colors mb-1 flex items-center gap-1">
                         ← Dashboard

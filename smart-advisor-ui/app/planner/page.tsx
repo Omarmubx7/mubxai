@@ -1,5 +1,7 @@
 import { Metadata } from "next";
 import PlannerHomeClient from "@/components/PlannerHomeClient";
+import FeatureOff from "@/components/FeatureOff";
+import { pageFeatureOff } from "@/lib/features-server";
 
 export const metadata: Metadata = {
     title: "Semester Planner",
@@ -11,6 +13,8 @@ export const metadata: Metadata = {
     robots: { index: false, follow: true },
 };
 
-export default function PlannerPage() {
+export default async function PlannerPage() {
+    const off = await pageFeatureOff("planner");
+    if (off) return <FeatureOff {...off} />;
     return <PlannerHomeClient />;
 }

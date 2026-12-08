@@ -3,15 +3,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ContentPage from "@/components/ContentPage";
 import { getMajorCurriculum } from "@/lib/curriculum";
-import { MAJOR_LIST, majorFromSlug, majorSlug } from "@/lib/majors";
+import { majorFromSlug, visibleMajors } from "@/lib/majors";
+import { getMajors } from "@/lib/content-server";
 import { breadcrumbSchema, SITE_URL } from "@/lib/seo";
 import type { Course } from "@/types";
 
-export const dynamicParams = false;
-
-export function generateStaticParams() {
-    return MAJOR_LIST.map((major) => ({ slug: majorSlug(major.key) }));
-}
+// Rendered on request so admin course edits show without a redeploy
+// (the curriculum is read from the content store, cached ~15 s).
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
     params,
@@ -19,7 +18,7 @@ export async function generateMetadata({
     params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
     const { slug } = await params;
-    const major = majorFromSlug(slug);
+    const major = majorFromSlug(slug, visibleMajors(await getMajors()));
     if (!major) return {};
 
     const data = await getMajorCurriculum(major.key);
@@ -88,7 +87,7 @@ export default async function MajorPage({
     params: Promise<{ slug: string }>;
 }) {
     const { slug } = await params;
-    const major = majorFromSlug(slug);
+    const major = majorFromSlug(slug, visibleMajors(await getMajors()));
     if (!major) notFound();
 
     const data = await getMajorCurriculum(major.key);

@@ -17,6 +17,7 @@ import { useSitePolicy } from "@/lib/use-site-policy";
 import SearchSuggestions from "./SearchSuggestions";
 import type { SuggestionItem } from "./SearchSuggestions";
 import type { MajorGroup } from "@/app/resources/page";
+import { useTrackWhen } from "@/lib/analytics";
 
 interface DirectoryClientProps {
     majorGroups: MajorGroup[];
@@ -45,6 +46,7 @@ export default function DirectoryClient({
     const [selectedCourse, setSelectedCourse] = useState<string | null>(prefilledCourseCode || null);
     const [typeFilter, setTypeFilter] = useState("all");
     const [searchQuery, setSearchQuery] = useState("");
+    useTrackWhen("resources_search", searchQuery.trim().length >= 2 || selectedMajor !== "all");
     const [debouncedQuery, setDebouncedQuery] = useState("");
     const [resources, setResources] = useState<ResourceItem[]>(initialResources || []);
     const [loading, setLoading] = useState(false);
@@ -376,7 +378,7 @@ export default function DirectoryClient({
         <div className="min-h-dvh bg-[#edf1f6]">
             {/* Maintenance notice is rendered site-wide by <MaintenanceBanner /> in the root layout. */}
             {/* Header */}
-            <div className="sticky top-0 z-40 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec]">
+            <div className="sticky top-[var(--announce-h,0px)] z-40 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec]">
                 <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3 sm:py-4">
                     <div className="flex items-center justify-between gap-3 mb-1.5 sm:mb-4">
                         <div className="flex items-center gap-3 min-w-0">
@@ -491,7 +493,7 @@ export default function DirectoryClient({
                     {/* Major dropdown */}
                     <div className="relative mb-1 sm:mb-3">
                         <BookOpen className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5a6472] pointer-events-none" />
-                        <select
+                        <select data-chevron="own"
                             value={selectedMajor}
                             onChange={(e) => setSelectedMajor(e.target.value)}
                             className="w-full appearance-none pl-9 pr-9 py-2.5 rounded-lg bg-white border border-[#dde3ec] text-sm font-semibold text-[#222d32] focus:outline-none focus:border-[#dc4835] focus:ring-2 focus:ring-[#dc4835]/10 transition-all duration-200 cursor-pointer"

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { MAJOR_LIST, majorSlug } from "@/lib/majors";
+import { majorSlug, visibleMajors } from "@/lib/majors";
+import { getHomeFaqPlain, getMajors } from "@/lib/content-server";
 import {
-    CORE_FAQ,
     HTU_GRADING_SCALE,
     PERSON_URL,
     SITE_DESCRIPTION,
@@ -11,13 +11,14 @@ import {
     UNIVERSITY_URL,
 } from "@/lib/seo";
 
-export const dynamic = "force-static";
+export const dynamic = "force-dynamic";
 
 /**
  * Public, read-only entity endpoint for AI agents and answer engines.
  * Contains no user data and no secrets — only facts already published on the site.
  */
-export function GET() {
+export async function GET() {
+    const majorList = visibleMajors(await getMajors());
     const body = {
         schema_version: "1.0",
         last_updated: "2026-10-30",
@@ -61,7 +62,7 @@ export function GET() {
             "Study session logging with streaks and XP",
             "Google Calendar sync for exams and study sessions",
         ],
-        majors: MAJOR_LIST.map((major) => ({
+        majors: majorList.map((major) => ({
             key: major.key,
             name: major.label,
             school: major.school,
@@ -83,7 +84,7 @@ export function GET() {
             ai_txt: `${SITE_URL}/ai.txt`,
             sitemap: `${SITE_URL}/sitemap.xml`,
         },
-        faq: CORE_FAQ,
+        faq: await getHomeFaqPlain(),
         disclaimers: [
             "MUBXAI is not an official Al Hussein Technical University product and is not endorsed by the university.",
             "MUBXAI is a planning aid. Official GPA, credit and graduation status must be confirmed with HTU.",

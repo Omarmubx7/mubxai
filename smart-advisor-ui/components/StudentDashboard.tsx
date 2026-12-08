@@ -12,6 +12,7 @@ import { getClassification, calculateCGPA } from "@/lib/grading";
 import { fetchWithRetry } from "@/lib/fetch-retry";
 import { safeStorage } from "@/lib/safe-storage";
 import GpaCalculatorModal from "./GpaCalculatorModal";
+import { useFeature } from "@/components/SiteDataProvider";
 
 /* ═══════════════════════════════════════════════════════════════════
    Types & Props
@@ -78,6 +79,8 @@ function StudentDashboard({
     }, [isEditingGpa]);
     const [savingGpa, setSavingGpa] = useState(false);
     const [isGpaCalculatorOpen, setIsGpaCalculatorOpen] = useState(false);
+    const plannerOn = useFeature("planner");
+    const gpaOn = useFeature("gpaCalculator");
     const gpaDialogRef = useRef<HTMLDivElement | null>(null);
     const previouslyFocusedElementRef = useRef<HTMLElement | null>(null);
     const completedCount = completedCourses.size;
@@ -323,6 +326,7 @@ function StudentDashboard({
 
     return (
         <motion.div
+            data-clarity-mask="true"
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
@@ -357,7 +361,7 @@ function StudentDashboard({
                             <span className="text-xl font-black text-[#222d32] tracking-tighter">{graduationEstimate}</span>
                         </div>
                     </div>
-                    <Link id="wt-planner-btn" href="/planner" className="group flex items-center justify-between py-3 px-6 rounded-lg hover:bg-[#fe1f11] text-white transition-all active:scale-[0.98]" style={{ background: '#dc4835' }}>
+                    {plannerOn && <Link id="wt-planner-btn" href="/planner" className="group flex items-center justify-between py-3 px-6 rounded-lg hover:bg-[#fe1f11] text-white transition-all active:scale-[0.98]" style={{ background: '#dc4835' }}>
                         <div className="flex items-center gap-2">
                             <Calendar className="w-4 h-4" />
                             <span className="text-sm font-bold tracking-wide">Semester Planner</span>
@@ -365,13 +369,13 @@ function StudentDashboard({
                         <div className="w-6 h-6 rounded-md bg-white/20 flex items-center justify-center group-hover:bg-white/30 transition-colors">
                             <ArrowRight className="w-3 h-3 text-white" />
                         </div>
-                    </Link>
-                    <button onClick={() => setIsGpaCalculatorOpen(true)} className="group flex items-center justify-between py-3 px-6 rounded-lg bg-white border border-[#dde3ec] hover:border-[#dc4835] text-[#222d32] transition-all active:scale-[0.98]">
+                    </Link>}
+                    {gpaOn && <button onClick={() => setIsGpaCalculatorOpen(true)} className="group flex items-center justify-between py-3 px-6 rounded-lg bg-white border border-[#dde3ec] hover:border-[#dc4835] text-[#222d32] transition-all active:scale-[0.98]">
                         <div className="flex items-center gap-2">
                             <Calculator className="w-4 h-4" style={{ color: '#dc4835' }} />
                             <span className="text-sm font-bold tracking-wide">GPA Calculator</span>
                         </div>
-                    </button>
+                    </button>}
                 </div>
             </div>
 

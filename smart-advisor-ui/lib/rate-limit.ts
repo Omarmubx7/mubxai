@@ -22,15 +22,29 @@ export interface RateLimitOptions {
     maxRequests: number;
     windowMs: number;
     keyGenerator?: (req: Request) => string;
+    /** Counter namespace; defaults to the request's path. */
+    bucket?: string;
+}
+
+function routeBucket(req: Request): string {
+    try {
+        return new URL(req.url).pathname;
+    } catch {
+        return "default";
+    }
 }
 
 export function checkRateLimit(
     req: Request,
     options: RateLimitOptions
 ): { allowed: boolean; remaining: number; resetTime: number } {
-    const key = options.keyGenerator 
+    // Counters are kept per route (or per explicit bucket). One shared counter
+    // per IP let a few uploads lock a student out of sign-in.
+    const bucket = options.bucket ?? routeBucket(req);
+    const client = options.keyGenerator
         ? options.keyGenerator(req)
         : getClientIp(req) || "anonymous";
+    const key = `${bucket}:${client}`;
 
     const now = Date.now();
     if (now - lastCleanupAt > 5 * 60 * 1000) {
@@ -66,7 +80,13 @@ export function checkRateLimit(
     };
 }
 
-function getClientIp(req: Request): string | null {
+export function getClientIp(req: Request): string | null {
+    // On Cloudflare this header is set by the edge and cannot be forged by the
+    // client, unlike X-Forwarded-For, which anyone can send to dodge limits.
+    const cfIp = req.headers.get("cf-connecting-ip");
+    if (cfIp) {
+        return cfIp.trim();
+    }
     const forwarded = req.headers.get("x-forwarded-for");
     if (forwarded) {
         return forwarded.split(",")[0].trim();

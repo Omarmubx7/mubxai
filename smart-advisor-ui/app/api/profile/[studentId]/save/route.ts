@@ -27,7 +27,7 @@ export async function POST(
 
     try {
         const { major } = await request.json() as { major: string };
-        if (!major || !major.trim()) return NextResponse.json({ error: 'Missing major' }, { status: 400 });
+        if (typeof major !== 'string' || !major.trim() || major.length > 100) return NextResponse.json({ error: 'Missing major' }, { status: 400 });
 
         await saveMajor(targetId, major);
 

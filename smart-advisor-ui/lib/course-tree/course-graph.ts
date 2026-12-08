@@ -117,11 +117,13 @@ export function buildCourseGraph(
 ): CourseGraph {
     const entries = collectCourseEntries(data);
     const nodes = new Map<string, CourseTreeNode>();
+    const planCodes = new Set(entries.map((entry) => entry.course.code));
 
     for (const entry of entries) {
         const prereqExpr = parsePrerequisite(
             entry.course.prereq,
-            rules?.logic_rules?.prerequisites
+            rules?.logic_rules?.prerequisites,
+            planCodes
         );
 
         const prereqCodes: string[] = [];

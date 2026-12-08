@@ -10,9 +10,10 @@ import { useToast } from "./ui/Toast";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import ThemeToggle from "@/components/ThemeToggle";
 import { fetchWithRetry, fetchJSON } from "@/lib/fetch-retry";
-import { GRADE_MAP } from "@/lib/grading";
+import { GRADE_MAP, SCORED_GRADES, type HTUGrade } from "@/lib/grading";
 import AddCourseModal from "./modals/AddCourseModal";
 import CourseSettingsModal from "./modals/CourseSettingsModal";
+import { useFeature } from "@/components/SiteDataProvider";
 
 interface PlannerSemesterDetailProps {
     semesterId: string;
@@ -124,7 +125,8 @@ function PlannerSemesterDetail({ semesterId }: Readonly<PlannerSemesterDetailPro
     const [endDate, setEndDate] = useState("");
     const [savingDates, setSavingDates] = useState(false);
 
-    // Semester Notes State
+    // Semester Notes State (hidden when notes are switched off)
+    const notesOn = useFeature("notes");
     const [notes, setNotes] = useState<SemesterNoteItem[]>([]);
     const [showNoteModal, setShowNoteModal] = useState(false);
     const [editingNote, setEditingNote] = useState<SemesterNoteItem | null>(null);
@@ -152,7 +154,7 @@ function PlannerSemesterDetail({ semesterId }: Readonly<PlannerSemesterDetailPro
             setLoading(true);
             const [res, currRes] = await Promise.all([
                 fetchWithRetry("/api/planner/semesters", { retries: 2 }),
-                fetchWithRetry("/data/curriculum.json", { retries: 2 })
+                fetchWithRetry("/api/content/curriculum.legacy", { retries: 2 })
             ]);
 
             if (!res.ok) throw new Error("Failed fetching semesters");
@@ -184,9 +186,9 @@ function PlannerSemesterDetail({ semesterId }: Readonly<PlannerSemesterDetailPro
             router.push("/");
         } else if (status === "authenticated") {
             fetchSemester();
-            fetchNotes();
+            if (notesOn) fetchNotes();
         }
-    }, [status, router, fetchSemester, fetchNotes]);
+    }, [status, router, fetchSemester, fetchNotes, notesOn]);
 
 
 
@@ -244,21 +246,23 @@ function PlannerSemesterDetail({ semesterId }: Readonly<PlannerSemesterDetailPro
 
     const handleUpdateGrade = async (courseId: number, grade: string) => {
         try {
-            const gradeInfo = GRADE_MAP[grade];
+            // The server works out points, completion and status from the
+            // letter (a failing grade such as U is not a completion).
             const res = await fetchWithRetry(`/api/planner/courses/${courseId}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    grade_letter: grade,
-                    grade_point: gradeInfo ? gradeInfo.points : null,
-                    is_completed: !!gradeInfo
+                    grade_letter: GRADE_MAP[grade] ? grade : null,
                 }),
                 retries: 2
             });
 
             if (res.ok) {
                 const data = await res.json();
-                setCourses(courses.map(c => c.id === courseId ? data.course : c));
+                setCourses(prev => prev.map(c => c.id === courseId ? data.course : c));
+            } else {
+                const data = await res.json().catch(() => ({}));
+                toast(`Failed to update grade: ${data.error || res.status}`, "error");
             }
         } catch (error) {
             toast(`Failed to update grade: ${error instanceof Error ? error.message : 'Network error'}`, "error");
@@ -318,8 +322,9 @@ function PlannerSemesterDetail({ semesterId }: Readonly<PlannerSemesterDetailPro
         let totalPoints = 0;
         let totalCredits = 0;
         courses.forEach(c => {
-            if (typeof c.grade_point === 'number' && c.grade_letter) {
-                totalPoints += (c.grade_point * c.credits);
+            // Only scored grades (D/M/P/U) count; TC and X carry no points.
+            if (c.grade_letter && SCORED_GRADES.includes(c.grade_letter as HTUGrade)) {
+                totalPoints += (GRADE_MAP[c.grade_letter].points * c.credits);
                 totalCredits += c.credits;
             }
         });
@@ -337,9 +342,9 @@ function PlannerSemesterDetail({ semesterId }: Readonly<PlannerSemesterDetailPro
     const liveGPA = calculateLiveGPA();
 
     return (
-        <div className="min-h-screen bg-[#edf1f6] text-[#222d32] selection:bg-[#dc4835]/30 font-sans pb-36">
+        <div data-clarity-mask="true" className="min-h-screen bg-[#edf1f6] text-[#222d32] selection:bg-[#dc4835]/30 font-sans pb-36">
             {/* Header */}
-            <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4">
+            <header className="sticky top-[var(--announce-h,0px)] z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4">
                 <div className="max-w-7xl mx-auto flex items-center justify-between">
                     <div className="flex items-center gap-4">
                         <Link href="/planner/semesters" className="p-2 -ml-2 hover:bg-[#edf1f6] rounded-xl transition-all group">
@@ -510,7 +515,7 @@ function PlannerSemesterDetail({ semesterId }: Readonly<PlannerSemesterDetailPro
                 </div>
 
                 {/* Semester Notes Section */}
-                <div className="mt-8 space-y-4">
+                {notesOn && <div className="mt-8 space-y-4">
                     <div className="flex items-center justify-between border-b border-[#dde3ec] pb-2 mb-4">
                         <h3 className="text-lg font-bold font-display tracking-tight flex items-center gap-2">
                             <FileText className="w-5 h-5 text-emerald-400" /> Semester Notes & Generic Pages
@@ -578,7 +583,7 @@ function PlannerSemesterDetail({ semesterId }: Readonly<PlannerSemesterDetailPro
                             </div>
                         )}
                     </div>
-                </div>
+                </div>}
 
                 {/* Edit Semester Metadata */}
                 <div className="mt-8 glass-panel p-6 rounded-4xl border border-[#dde3ec] bg-white max-w-2xl mx-auto">

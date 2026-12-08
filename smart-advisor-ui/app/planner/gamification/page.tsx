@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import PlannerGamification from "@/components/PlannerGamification";
+import FeatureOff from "@/components/FeatureOff";
+import { pageFeatureOff } from "@/lib/features-server";
 
 export const metadata: Metadata = {
     title: "Gamification",
@@ -10,6 +12,8 @@ export const metadata: Metadata = {
     robots: { index: false, follow: true },
 };
 
-export default function GamificationPage() {
+export default async function GamificationPage() {
+    const off = await pageFeatureOff("gamification");
+    if (off) return <FeatureOff {...off} />;
     return <PlannerGamification />;
 }

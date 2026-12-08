@@ -2,7 +2,9 @@
 
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
+import { openConsentSettings } from '@/components/ConsentBanner';
 import BrandMark from '@/components/BrandMark';
+import { useCalendar, useFeature, useFooter } from '@/components/SiteDataProvider';
 
 const LEARN_LINKS = [
     { href: '/gpa-calculator', label: 'GPA Calculator' },
@@ -16,6 +18,14 @@ const LEARN_LINKS = [
 
 export default function SiteFooter() {
     const pathname = usePathname();
+    const footer = useFooter();
+    const hasCalendar = useCalendar().semesters.length > 0;
+    const calendarOn = useFeature('calendar');
+    const gpaOn = useFeature('gpaCalculator');
+    const baseLinks = gpaOn ? LEARN_LINKS : LEARN_LINKS.filter((l) => l.href !== '/gpa-calculator');
+    const learnLinks = hasCalendar && calendarOn
+        ? [...baseLinks.slice(0, 3), { href: '/calendar', label: 'Calendar' }, ...baseLinks.slice(3)]
+        : baseLinks;
 
     if (pathname?.startsWith('/admin')) {
         return null;
@@ -29,14 +39,22 @@ export default function SiteFooter() {
                     <div className="flex items-center gap-2">
                         <BrandMark size="sm" showWordmark={true} />
                     </div>
-                    <p className="text-[11px] text-[#5a6472] font-normal tracking-normal">
-                        Free academic planning for Al Hussein Technical University (HTU) students
-                    </p>
+                    {footer.tagline && (
+                        <p className="text-[11px] text-[#5a6472] font-normal tracking-normal">
+                            {footer.tagline}
+                        </p>
+                    )}
                 </div>
 
                 {/* Center: Legal */}
                 <nav aria-label="Footer navigation" className="flex items-center gap-4 flex-wrap justify-center">
                     <Link href="/privacy" className="hover:text-[#222d32] transition-colors pointer-events-auto">Privacy</Link>
+                    {process.env.NEXT_PUBLIC_CLARITY_ID && (
+                        <>
+                            <div className="w-1 h-1 rounded-full bg-[#dde3ec]" />
+                            <button type="button" onClick={openConsentSettings} className="uppercase tracking-widest font-bold hover:text-[#222d32] transition-colors pointer-events-auto">Cookie settings</button>
+                        </>
+                    )}
                     <div className="w-1 h-1 rounded-full bg-[#dde3ec]" />
                     <Link href="/terms" className="hover:text-[#222d32] transition-colors pointer-events-auto">Terms</Link>
                     <div className="w-1 h-1 rounded-full bg-[#dde3ec]" />
@@ -46,22 +64,26 @@ export default function SiteFooter() {
                 </nav>
 
                 {/* Right: Credits */}
+                {(footer.creditText || footer.creditLabel) && (
                 <div className="flex items-center gap-2">
-                    <span>Made with ❤️ by</span>
-                    <a
-                        href="https://mubx.dev"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[#5a6472] hover:text-[#222d32] transition-colors pointer-events-auto font-bold"
-                    >
-                        mubx
-                    </a>
+                    {footer.creditText && <span>{footer.creditText}</span>}
+                    {footer.creditLabel && (footer.creditUrl ? (
+                        <a
+                            href={footer.creditUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#5a6472] hover:text-[#222d32] transition-colors pointer-events-auto font-bold"
+                        >
+                            {footer.creditLabel}
+                        </a>
+                    ) : <span>{footer.creditLabel}</span>)}
                 </div>
+                )}
             </div>
 
             {/* Learn links — crawlable paths to the public content pages */}
             <nav aria-label="Learn about MUBXAI" className="flex items-center gap-4 flex-wrap justify-center border-t border-[#dde3ec] pt-5">
-                {LEARN_LINKS.map((link) => (
+                {learnLinks.map((link) => (
                     <Link
                         key={link.href}
                         href={link.href}

@@ -10,6 +10,7 @@ import {
     formatFileSize,
     isPersonalDoc,
 } from "@/lib/resource-uploads";
+import { useTrackWhen } from "@/lib/analytics";
 
 const SEASONS = ["Spring", "Summer", "Fall", "Winter"] as const;
 const YEARS = Array.from({ length: 21 }, (_, i) => 2020 + i);
@@ -40,6 +41,7 @@ interface UploadDialogProps {
 }
 
 export default function UploadDialog({ open, onClose, courses, prefilledCourseCode, onResourceCreated, courseToMajorLabels }: Readonly<UploadDialogProps>) {
+    useTrackWhen("resource_upload_start", open);
     const [step, setStep] = useState<"course" | "details">("course");
     const [courseCode, setCourseCode] = useState(prefilledCourseCode || "");
     const [courseSearch, setCourseSearch] = useState("");

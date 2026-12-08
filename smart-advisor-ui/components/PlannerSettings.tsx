@@ -9,6 +9,8 @@ import { useToast } from "./ui/Toast";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import ThemeToggle from "@/components/ThemeToggle";
 import { fetchWithRetry, fetchJSON } from "@/lib/fetch-retry";
+import { trackFeature } from "@/lib/analytics";
+import { useFeature } from "@/components/SiteDataProvider";
 
 interface PlannerUserProfile {
     image?: string | null;
@@ -36,6 +38,7 @@ export default function PlannerSettings() {
     const searchParams = useSearchParams();
 
     const [calendarConnected, setCalendarConnected] = useState(false);
+    const googleOn = useFeature("googleCalendar");
     const [connectedEmail, setConnectedEmail] = useState<string | null>(null);
     const [syncing, setSyncing] = useState(false);
     const [resetting, setResetting] = useState(false);
@@ -110,12 +113,14 @@ export default function PlannerSettings() {
     }, [searchParams, router, toast, checkIntegrationStatus, fetchUserProfile]);
 
     const handleGoogleConnect = () => {
+        trackFeature("calendar_connect_click");
         // Redirect to external Google OAuth flow specific to the calendar
         globalThis.location.href = `/api/connect/google?returnTo=${encodeURIComponent(globalThis.location.pathname)}`;
     };
 
     const handleSyncNow = async () => {
         if (!calendarConnected) return;
+        trackFeature("calendar_sync_click");
         setSyncing(true);
         try {
             const res = await fetch("/api/connect/google/sync", { method: "POST" });
@@ -156,6 +161,7 @@ export default function PlannerSettings() {
     };
 
     const handleResetPlanner = async () => {
+        trackFeature("planner_reset");
         setResetting(true);
         try {
             const res = await fetchWithRetry("/api/planner/reset", { 
@@ -201,7 +207,7 @@ export default function PlannerSettings() {
 
     return (
         <div className="min-h-screen bg-[#edf1f6] text-[#222d32] selection:bg-[#dc4835]/30 font-sans pb-24">
-            <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4">
+            <header className="sticky top-[var(--announce-h,0px)] z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4">
                 <div className="max-w-7xl mx-auto flex items-center justify-between">
                     <div className="flex items-center gap-4">
                         <Link href="/planner" className="p-2 -ml-2 hover:bg-[#edf1f6] rounded-xl transition-all group">
@@ -271,8 +277,8 @@ export default function PlannerSettings() {
                     </div>
                 )}
 
-                {/* Integration Card */}
-                <div className="space-y-4">
+                {/* Integration Card (hidden when Google Calendar sync is switched off) */}
+                {googleOn && <div className="space-y-4">
                     <h3 className="text-lg font-bold font-display tracking-tight border-b border-[#dde3ec] pb-2 mb-4 flex items-center gap-2">
                         <Calendar className="w-5 h-5 text-blue-400" /> External Integrations
                     </h3>
@@ -333,10 +339,10 @@ export default function PlannerSettings() {
                             </button>
                         </div>
                     </div>
-                </div>
+                </div>}
 
                 {/* Notification Preferences */}
-                <div className="space-y-4">
+                {googleOn && <div className="space-y-4">
                     <h3 className="text-lg font-bold font-display tracking-tight border-b border-[#dde3ec] pb-2 mb-4 flex items-center gap-2">
                         <Bell className="w-5 h-5 text-amber-400" /> Notifications & Sync Rules
                     </h3>
@@ -378,7 +384,7 @@ export default function PlannerSettings() {
                             )}
                         </div>
                     </div>
-                </div>
+                </div>}
 
                 {/* Danger Zone */}
                 <div className="space-y-4 pt-8">

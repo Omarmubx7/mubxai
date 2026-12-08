@@ -3,6 +3,8 @@
 import { ExternalLink, FileText, Video, Link2, Image, Folder, HelpCircle, Flag, Share2 } from "lucide-react";
 import { motion } from "framer-motion";
 import Highlight from "./Highlight";
+import { safeExternalUrl } from "@/lib/resource-visibility";
+import { trackFeature } from "@/lib/analytics";
 
 const TYPE_CONFIG: Record<string, { icon: typeof FileText; color: string; label: string }> = {
     pdf: { icon: FileText, color: "#dc4835", label: "PDF" },
@@ -147,7 +149,8 @@ export default function ResourceCard({ resource, onReport, onShare, courseNameMa
                     </button>
 
                     <a
-                        href={resource.url}
+                        href={safeExternalUrl(resource.url)}
+                        onClick={() => trackFeature("resource_open")}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg bg-[#dc4835] text-white text-[10px] sm:text-xs font-bold hover:bg-[#c43a2a] focus:outline-none focus:ring-2 focus:ring-[#dc4835]/30 focus:ring-offset-1 transition-all duration-200 active:scale-95"

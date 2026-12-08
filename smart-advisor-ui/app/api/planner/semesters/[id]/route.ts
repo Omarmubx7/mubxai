@@ -3,9 +3,12 @@ import { getSession } from "@/lib/session-server";
 import { jsonResponse } from "@/lib/json-response";
 import { prisma } from "@/lib/prisma";
 import { resolveAuthenticatedUser } from "@/lib/resolve-user";
-import { semesterSchema } from "@/lib/schemas/api";
-import { validationErrorResponse } from "@/lib/validation";
+import { semesterUpdateSchema } from "@/lib/schemas/api";
+import { isUniqueViolation, parseId, validationErrorResponse } from "@/lib/validation";
 import { createAdminLog } from "@/lib/database";
+import { revokeXP, xpTiedToCourses } from "@/lib/xp";
+import { collectGoogleEventIds, deleteGoogleEvents } from "@/lib/google-calendar-cleanup";
+import { featureOff } from "@/lib/features-server";
 
 async function verifyAccess(_req: NextRequest) {
     const session = await getSession();
@@ -17,18 +20,21 @@ async function verifyAccess(_req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+    const featureGate = await featureOff("planner");
+    if (featureGate) return featureGate;
     const auth = await verifyAccess(req);
     if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
     try {
         const { id } = await params;
-        const semesterId = parseInt(id, 10);
+        const semesterId = parseId(id);
+        if (!semesterId) return NextResponse.json({ error: 'Invalid semester ID' }, { status: 400 });
 
         const existing = await prisma.semester.findFirst({ where: { id: semesterId, user_id: auth.user!.id } });
         if (!existing) return NextResponse.json({ error: 'Semester not found' }, { status: 404 });
 
         const body = await req.json();
-        const validation = semesterSchema.safeParse(body);
+        const validation = semesterUpdateSchema.safeParse(body);
         if (!validation.success) {
             return validationErrorResponse(validation.error.issues);
         }
@@ -60,26 +66,44 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 
         return jsonResponse({ semester: updated });
     } catch (e) {
+        if (isUniqueViolation(e)) {
+            return NextResponse.json({ error: 'You already have a semester with that term and year.' }, { status: 409 });
+        }
         console.error("PUT Semester Error:", e);
         return NextResponse.json({ error: "Server Error" }, { status: 500 });
     }
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+    const featureGate = await featureOff("planner");
+    if (featureGate) return featureGate;
     const auth = await verifyAccess(req);
     if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
     try {
         const { id } = await params;
-        const semesterId = parseInt(id, 10);
+        const semesterId = parseId(id);
+        if (!semesterId) return NextResponse.json({ error: 'Invalid semester ID' }, { status: 400 });
 
-        const existing = await prisma.semester.findFirst({ where: { id: semesterId, user_id: auth.user!.id } });
+        const existing = await prisma.semester.findFirst({
+            where: { id: semesterId, user_id: auth.user!.id },
+            include: { courses: { select: { id: true } } },
+        });
         if (!existing) return NextResponse.json({ error: 'Semester not found' }, { status: 404 });
 
         const semesterName = existing.name;
-        await prisma.semester.delete({
-            where: { id: semesterId }
+        // XP tied to the semester's courses (completion bonuses and study
+        // sessions, which are deleted with them) is taken back, so
+        // "complete, delete semester, repeat" can't farm XP.
+        const tiedXP = await xpTiedToCourses(existing.courses.map((c) => c.id));
+        const googleEventIds = await collectGoogleEventIds({ user_id: auth.user!.id, course_id: { in: existing.courses.map((c) => c.id) } });
+        const removed = await prisma.semester.deleteMany({
+            where: { id: semesterId, user_id: auth.user!.id }
         });
+        if (removed.count === 1) {
+            await revokeXP(auth.user!.id, tiedXP);
+            await deleteGoogleEvents(auth.user!.id, googleEventIds);
+        }
 
         createAdminLog({
             type: 'semester_delete',

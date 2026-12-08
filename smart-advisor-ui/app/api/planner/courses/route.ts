@@ -4,9 +4,12 @@ import { prisma } from "@/lib/prisma";
 import { createAdminLog } from "@/lib/database";
 import { resolveAuthenticatedUser } from "@/lib/resolve-user";
 import { createCourseSchema } from "@/lib/schemas/api";
-import { validationErrorResponse } from "@/lib/validation";
+import { validationErrorResponse, isUniqueViolation } from "@/lib/validation";
+import { featureOff } from "@/lib/features-server";
 
 export async function POST(req: NextRequest) {
+    const featureGate = await featureOff("planner");
+    if (featureGate) return featureGate;
     const session = await getSession();
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -66,6 +69,10 @@ export async function POST(req: NextRequest) {
 
         return NextResponse.json({ course: newCourse });
     } catch (error) {
+        // Unique key hit by a parallel/double submit: it already exists.
+        if (isUniqueViolation(error)) {
+            return NextResponse.json({ error: "It already exists." }, { status: 409 });
+        }
         console.error("POST Course Error:", error);
         return NextResponse.json({ error: "Server Error" }, { status: 500 });
     }

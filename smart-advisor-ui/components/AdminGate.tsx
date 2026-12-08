@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { KeyRound, Loader2, ShieldAlert } from 'lucide-react';
 import { safeStorage } from '@/lib/safe-storage';
 import { fetchWithRetry } from '@/lib/fetch-retry';
@@ -8,11 +8,26 @@ import { fetchWithRetry } from '@/lib/fetch-retry';
 const AdminSecretContext = createContext<string>('');
 export const useAdminSecret = () => useContext(AdminSecretContext);
 
+/** Forget the stored secret and show the gate again (wrong/rotated secret, or "Lock"). */
+const AdminLockContext = createContext<() => void>(() => {});
+export const useAdminLock = () => useContext(AdminLockContext);
+
+const SECRET_KEY = 'admin_secret';
+
 export default function AdminGate({ children }: Readonly<{ children: ReactNode }>) {
-    const [secret, setSecret] = useState<string | null>(() => {
-        if (globalThis.window === undefined) return null;
-        return safeStorage.session.get('admin_secret');
-    });
+    // Read the stored secret after mount: reading sessionStorage during render
+    // made the server HTML (gate) and the first client render (admin) differ.
+    const [secret, setSecret] = useState<string | null>(null);
+    const [hydrated, setHydrated] = useState(false);
+    useEffect(() => {
+        setSecret(safeStorage.session.get(SECRET_KEY));
+        setHydrated(true);
+    }, []);
+
+    const lock = useCallback(() => {
+        safeStorage.session.remove(SECRET_KEY);
+        setSecret(null);
+    }, []);
 
     const [input, setInput] = useState('');
     const [error, setError] = useState('');
@@ -31,7 +46,7 @@ export default function AdminGate({ children }: Readonly<{ children: ReactNode }
                 retries: 1
             });
             if (res.ok) {
-                safeStorage.session.set('admin_secret', input.trim());
+                safeStorage.session.set(SECRET_KEY, input.trim());
                 setSecret(input.trim());
                 setInput('');
             } else {
@@ -49,6 +64,8 @@ export default function AdminGate({ children }: Readonly<{ children: ReactNode }
         }
         setVerifying(false);
     };
+
+    if (!hydrated) return null;
 
     if (!secret) return (
         <div className="min-h-screen flex items-center justify-center bg-[#edf1f6] px-4">
@@ -102,8 +119,10 @@ export default function AdminGate({ children }: Readonly<{ children: ReactNode }
     );
 
     return (
-        <AdminSecretContext.Provider value={secret}>
-            {children}
-        </AdminSecretContext.Provider>
+        <AdminLockContext.Provider value={lock}>
+            <AdminSecretContext.Provider value={secret}>
+                {children}
+            </AdminSecretContext.Provider>
+        </AdminLockContext.Provider>
     );
 }

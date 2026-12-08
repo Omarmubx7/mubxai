@@ -91,7 +91,7 @@ export default function PlannerStudyLogClient() {
                 courses={stats?.currentSemester?.courses || []}
                 onSuccess={() => fetchStudyLogInfo()}
             />
-            <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4 flex items-center justify-between">
+            <header className="sticky top-[var(--announce-h,0px)] z-50 bg-white/80 backdrop-blur-xl border-b border-[#dde3ec] px-6 py-4 flex items-center justify-between">
                 <div className="flex flex-col">
                     <Link href="/planner" className="text-xs text-[#5a6472] uppercase tracking-widest font-bold hover:text-[#dc4835] transition-colors mb-1 flex items-center gap-1">
                         ← Dashboard

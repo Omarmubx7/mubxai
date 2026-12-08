@@ -5,6 +5,8 @@ import { fetchJSON, fetchWithRetry } from "@/lib/fetch-retry";
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
+import FeatureOff from "@/components/FeatureOff";
+import { useFeature, useFeatureOffMessage } from "@/components/SiteDataProvider";
 
 const CourseNotesEditor = dynamic(() => import("@/components/CourseNotesEditor"), {
   ssr: false,
@@ -16,6 +18,13 @@ const CourseNotesEditor = dynamic(() => import("@/components/CourseNotesEditor")
 });
 
 export default function CourseNotesPage({ params }: Readonly<{ params: Promise<{ courseId: string }> }>) {
+  const notesOn = useFeature("notes");
+  const offMessage = useFeatureOffMessage("notes");
+  if (!notesOn) return <FeatureOff title="Course notes are off" message={offMessage} />;
+  return <CourseNotes params={params} />;
+}
+
+function CourseNotes({ params }: Readonly<{ params: Promise<{ courseId: string }> }>) {
   const { courseId } = use(params);
   const [notes, setNotes] = useState<any>(null);
   const [updatedAt, setUpdatedAt] = useState<string>("");

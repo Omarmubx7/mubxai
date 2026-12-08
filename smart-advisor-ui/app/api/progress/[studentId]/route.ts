@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { loadProgress } from '@/lib/database';
 import { getSession } from "@/lib/session-server";
 import { resolveAuthenticatedUser } from "@/lib/resolve-user";
+import { aliasesForProgressKey } from "@/lib/content-server";
+import { applyCourseAliases } from "@/lib/study-plan";
 
 export async function GET(
     request: NextRequest,
@@ -26,7 +28,8 @@ export async function GET(
     }
 
     try {
-        const completed = await loadProgress(targetId, major);
+        // Course codes an admin renamed are shown under their new code.
+        const completed = applyCourseAliases(await loadProgress(user, targetId, major), await aliasesForProgressKey(major));
         return NextResponse.json({ studentId: targetId, major, completed });
     } catch (error) {
         console.error("[Progress GET] Error loading progress:", error);

@@ -14,6 +14,7 @@ import SemesterSetupWizard from "@/components/SemesterSetupWizard";
 import BrandMark from "@/components/BrandMark";
 import LogSessionModal from "./modals/LogSessionModal";
 import AddCourseModal from "./modals/AddCourseModal";
+import { useFeature } from "@/components/SiteDataProvider";
 
 /**
  * Daily XP / GPA rewards are now applied out-of-band so the summary GET stays
@@ -186,6 +187,11 @@ function PlannerHomeClient() {
     const [summary, setSummary] = useState<PlannerSummary | null>(null);
     const [showOnboarding, setShowOnboarding] = useState(false);
     const [syncing, setSyncing] = useState(false);
+    const botOn = useFeature("bot");
+    const aiOn = useFeature("ai");
+    const studyLogOn = useFeature("studyLog");
+    const gamificationOn = useFeature("gamification");
+    const googleOn = useFeature("googleCalendar");
     const [showNotifications, setShowNotifications] = useState(false);
     const [activeSemester, setActiveSemester] = useState<{
         id: number;
@@ -492,7 +498,7 @@ function PlannerHomeClient() {
                 onSuccess={() => fetchSummary()}
             />
             {/* Header */}
-            <header className="hidden sm:flex sticky top-0 z-50 bg-white/80 backdrop-blur-2xl border-b border-[#dde3ec] px-6 py-4 items-center justify-between">
+            <header className="hidden sm:flex sticky top-[var(--announce-h,0px)] z-50 bg-white/80 backdrop-blur-2xl border-b border-[#dde3ec] px-6 py-4 items-center justify-between">
                 <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-2xl bg-[#dc4835]/10 border border-[#dde3ec] flex items-center justify-center">
                         <LayoutDashboard className="w-5 h-5 text-[#dc4835]" />
@@ -566,7 +572,7 @@ function PlannerHomeClient() {
                         </AnimatePresence>
                     </div>
 
-                    <a
+                    {botOn && <a
                         href="https://bot.mubx.dev"
                         target="_blank"
                         rel="noopener noreferrer"
@@ -575,7 +581,7 @@ function PlannerHomeClient() {
                     >
                         <Bot className="w-4 h-4" />
                         <span className="text-xs font-bold uppercase tracking-wider">mubxbot</span>
-                    </a>
+                    </a>}
 
                     <div className="relative">
                         <button onClick={() => setProfileMenuOpen(!profileMenuOpen)} aria-haspopup="true" aria-expanded={profileMenuOpen}
@@ -609,7 +615,7 @@ function PlannerHomeClient() {
             <main className="max-w-md md:max-w-3xl lg:max-w-5xl xl:max-w-7xl mx-auto px-4 md:px-6 pt-8 pb-36 space-y-6">
 
                 {/* Gamification & User Stats Bar */}
-                {summary?.gamification && (
+                {gamificationOn && summary?.gamification && (
                     <motion.div
                         initial={{ opacity: 0, y: 10 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -713,13 +719,13 @@ function PlannerHomeClient() {
                                     <span className="font-semibold text-sm">Quick Add Course</span>
                                     <Plus className="w-4 h-4 group-hover:scale-110 transition-transform" />
                                 </button>
-                                <button
+                                {studyLogOn && <button
                                     onClick={() => setIsLogSessionOpen(true)}
                                     className="flex items-center justify-between px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 transition-colors group w-full text-white shadow-[0_0_20px_rgba(37,99,235,0.3)]"
                                 >
                                     <span className="font-semibold text-sm">Log Study Time</span>
                                     <Clock className="w-4 h-4 group-hover:scale-110 transition-transform" />
-                                </button>
+                                </button>}
                                 <Link
                                     href="/planner/semesters"
                                     className="flex items-center justify-between px-5 py-3 rounded-xl bg-[#edf1f6] hover:bg-[#dde3ec] transition-colors group w-full text-[#222d32] mt-2"
@@ -807,10 +813,10 @@ function PlannerHomeClient() {
                             </div>
                             <h3 className="text-base font-bold text-[#5a6472]">No Study Plan Yet</h3>
                             <p className="text-xs text-[#5a6472] max-w-60 mt-2 mb-6">
-                                Generate a personalized study schedule using AI to optimize your learning.
+                                {aiOn ? "Generate a personalized study schedule using AI to optimize your learning." : "AI study schedules are turned off for now."}
                             </p>
                             {activeSemester && activeSemester.courses.length > 0 ? (
-                                <button
+                                aiOn ? <button
                                     onClick={handleGenerateSchedule}
                                     disabled={generatingSchedule}
                                     className="px-6 py-2.5 rounded-xl bg-[#dc4835] hover:bg-[#c03d2e] disabled:opacity-50 text-xs font-bold text-white transition-all flex items-center gap-2 group shadow-[0_0_20px_rgba(220,72,53,0.3)]"
@@ -822,7 +828,7 @@ function PlannerHomeClient() {
                                     )}
                                     {generatingSchedule ? "Thinking..." : "Build your schedule"}
                                     {!generatingSchedule && <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />}
-                                </button>
+                                </button> : null
                             ) : (
                                 <button
                                     onClick={() => setShowSetupWizard(true)}
@@ -838,7 +844,7 @@ function PlannerHomeClient() {
                 </motion.div>
 
                 {/* Quests & Challenges */}
-                {summary?.gamification && (
+                {gamificationOn && summary?.gamification && (
                     <motion.div
                         initial={{ opacity: 0, scale: 0.95 }}
                         animate={{ opacity: 1, scale: 1 }}
@@ -924,12 +930,12 @@ function PlannerHomeClient() {
                                 You have an upcoming exam in less than 14 days, but only <span className="text-amber-400 font-bold">{summary.neglectedCourse.total_study_minutes} minutes</span> logged so far. Focus more time here!
                             </p>
                         </div>
-                        <button
+                        {studyLogOn && <button
                             onClick={() => setIsLogSessionOpen(true)}
                             className="px-6 py-3 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-xl text-sm transition-all whitespace-nowrap"
                         >
                             Log Study Session
-                        </button>
+                        </button>}
                     </motion.div>
                 )}
 
@@ -1064,7 +1070,7 @@ function PlannerHomeClient() {
                             <h2 className="text-lg font-bold flex items-center gap-2">
                                 <Calendar className="w-5 h-5 text-indigo-400" /> {summary?.upcomingEventsLabel || "Upcoming 7 Days"}
                             </h2>
-                            <button
+                            {googleOn && <button
                                 onClick={handleSync}
                                 disabled={syncing}
                                 className={`text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition-all
@@ -1077,7 +1083,7 @@ function PlannerHomeClient() {
                                     if (summary?.google_calendar_connected) return <><RefreshCcw className="w-4 h-4" /> Sync Calendar</>;
                                     return <><ExternalLink className="w-4 h-4" /> Connect Calendar</>;
                                 })()}
-                            </button>
+                            </button>}
                         </div>
 
                         <div className="space-y-3 h-60 overflow-y-auto pr-2 custom-scrollbar">

@@ -12,9 +12,18 @@ export async function POST(req: NextRequest) {
     try {
         const bodyText = await req.text();
 
-        // Verify JWT signature against Google's JWKS
+        // Tokens for other apps must be refused: the audience is our client ID.
+        const clientId = process.env.GOOGLE_CLIENT_ID;
+        if (!clientId) {
+            console.error("[RISC] GOOGLE_CLIENT_ID is not set; refusing event");
+            return new NextResponse("Bad Request", { status: 400 });
+        }
+
+        // Verify JWT signature against Google's JWKS. Google's RISC issuer has
+        // a trailing slash; accept both spellings.
         const { payload } = await jwtVerify(bodyText, GOOGLE_JWKS, {
-            issuer: "https://accounts.google.com",
+            issuer: ["https://accounts.google.com/", "https://accounts.google.com"],
+            audience: clientId,
         });
 
         // Process the RISC event

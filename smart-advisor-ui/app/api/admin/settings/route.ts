@@ -39,6 +39,8 @@ const settingsPatchSchema = z.object({
         })
         .optional(),
     ai: z.object({ dailyLimit: z.number().int().min(1).max(10000).optional() }).optional(),
+    /** Hide or restore ONE resource, applied to the stored lists (not the client's copy). */
+    visibility: z.object({ id: z.number().int().positive(), hide: z.boolean() }).optional(),
     maintenance: z
         .object({
             enabled: z.boolean().optional(),
@@ -75,7 +77,21 @@ export async function PUT(request: NextRequest) {
     }
 
     try {
-        const settings = await updateSiteSettings(parsed.data);
+        const { visibility, ...patch } = parsed.data;
+        const settings = await updateSiteSettings((current) => {
+            if (!visibility) return patch;
+            const { id, hide } = visibility;
+            const hidden = current.resources.hiddenResourceIds ?? [];
+            const restored = current.resources.restoredResourceIds ?? [];
+            return {
+                ...patch,
+                resources: {
+                    ...patch.resources,
+                    hiddenResourceIds: hide ? Array.from(new Set([...hidden, id])) : hidden.filter((h) => h !== id),
+                    restoredResourceIds: hide ? restored.filter((r) => r !== id) : Array.from(new Set([...restored, id])),
+                },
+            };
+        });
         return NextResponse.json({ ok: true, settings });
     } catch (error) {
         console.error("[admin/settings] Failed to update settings:", error);

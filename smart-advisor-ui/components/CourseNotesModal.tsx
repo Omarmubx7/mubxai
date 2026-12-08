@@ -6,6 +6,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useState, useEffect } from "react";
 import { fetchWithRetry, fetchJSON } from "@/lib/fetch-retry";
+import { useTrackWhen } from "@/lib/analytics";
 
 const CourseNotesEditor = dynamic(() => import("./CourseNotesEditor"), {
     ssr: false,
@@ -31,6 +32,7 @@ export default function CourseNotesModal({
     courseId,
     courseTitle,
 }: Readonly<CourseNotesModalProps>) {
+    useTrackWhen("course_notes_open", isOpen);
     const [notes, setNotes] = useState<NotesContent>(null);
     const [loading, setLoading] = useState(false);
     const [updatedAt, setUpdatedAt] = useState<string | undefined>();

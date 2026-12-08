@@ -31,6 +31,7 @@ import {
     type SemesterPlan,
 } from "@/lib/course-tree/semester-plan";
 import { RoadmapStatusPill, ROADMAP_STATUS_THEME } from "./visuals";
+import { useTrackWhen } from "@/lib/analytics";
 
 export interface SemesterPlannerProps {
     graph: CourseGraph;
@@ -57,6 +58,7 @@ export default function SemesterPlanner({
     onPlanChange,
     onOpenDetail,
 }: Readonly<SemesterPlannerProps>) {
+    useTrackWhen("tracker_planner_open", true);
     const [targetSemester, setTargetSemester] = useState<PlanSemesterKey>("fall");
     const [query, setQuery] = useState("");
     const [showLocked, setShowLocked] = useState(false);

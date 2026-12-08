@@ -7,6 +7,7 @@ import {
     FileText, Filter, Search, RefreshCw,
     Eye, EyeOff
 } from 'lucide-react';
+import { safeExternalUrl } from "@/lib/resource-visibility";
 
 /* ═══════════════════════════════════════════════════════════════════
    Types
@@ -79,7 +80,6 @@ export default function ResourceModerationTab({ adminSecret }: { adminSecret: st
     const [deleting, setDeleting] = useState(false);
     const [expandedId, setExpandedId] = useState<number | null>(null);
     const [hiddenIds, setHiddenIds] = useState<number[]>([]);
-    const [restoredIds, setRestoredIds] = useState<number[]>([]);
     const [busyVisId, setBusyVisId] = useState<number | null>(null);
 
     const loadVisibility = useCallback(async () => {
@@ -92,7 +92,6 @@ export default function ResourceModerationTab({ adminSecret }: { adminSecret: st
             if (!res.ok) return;
             const data = await res.json();
             setHiddenIds(data.settings?.resources?.hiddenResourceIds ?? []);
-            setRestoredIds(data.settings?.resources?.restoredResourceIds ?? []);
         } catch {
             /* visibility is best-effort; never blocks the list */
         }
@@ -107,33 +106,24 @@ export default function ResourceModerationTab({ adminSecret }: { adminSecret: st
         async (id: number, hide: boolean) => {
             if (!adminSecret) return;
             setBusyVisId(id);
-            const nextHidden = hide
-                ? Array.from(new Set([...hiddenIds, id]))
-                : hiddenIds.filter((h) => h !== id);
-            const nextRestored = hide
-                ? restoredIds.filter((r) => r !== id)
-                : Array.from(new Set([...restoredIds, id]));
             try {
+                // The server applies this one change to the stored lists, so a
+                // stale copy here can't undo another admin's hide/restore.
                 const res = await fetch('/api/admin/settings', {
                     method: 'PUT',
                     headers: { 'x-admin-secret': adminSecret, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        resources: {
-                            hiddenResourceIds: nextHidden,
-                            restoredResourceIds: nextRestored,
-                        },
-                    }),
+                    body: JSON.stringify({ visibility: { id, hide } }),
                 });
                 if (!res.ok) throw new Error('Failed');
-                setHiddenIds(nextHidden);
-                setRestoredIds(nextRestored);
+                const data = await res.json();
+                setHiddenIds(data.settings?.resources?.hiddenResourceIds ?? []);
             } catch {
                 /* ignore — UI simply keeps the previous state */
             } finally {
                 setBusyVisId(null);
             }
         },
-        [adminSecret, hiddenIds, restoredIds]
+        [adminSecret]
     );
 
     const fetchResources = useCallback(async () => {
@@ -288,7 +278,7 @@ export default function ResourceModerationTab({ adminSecret }: { adminSecret: st
                                 {/* ─── Actions ──────────────────────── */}
                                 <div className="flex items-center gap-1.5 shrink-0">
                                     {resource.url && (
-                                        <a href={resource.url} target="_blank" rel="noopener noreferrer"
+                                        <a href={safeExternalUrl(resource.url)} target="_blank" rel="noopener noreferrer"
                                             className="p-2 rounded-lg hover:bg-blue-500/10 text-[#5a6472] hover:text-blue-700 transition-all"
                                             title="Open resource">
                                             <ExternalLink className="w-4 h-4" />

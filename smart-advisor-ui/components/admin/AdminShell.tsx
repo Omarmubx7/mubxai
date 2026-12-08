@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
     GraduationCap,
     Eye,
+    Activity,
     Zap,
     Shield,
     Terminal,
@@ -19,6 +20,7 @@ import {
     Users,
     FileText,
     BookOpen,
+    CalendarDays, Megaphone, Power,
 } from "lucide-react";
 
 type NavItem = {
@@ -34,6 +36,7 @@ const PRIMARY_NAV: NavItem[] = [
     { label: "Overview", href: "/admin/dashboard?tab=overview", icon: <LayoutDashboard className="w-4 h-4" />, tab: "overview" },
     { label: "Students", href: "/admin/dashboard?tab=students", icon: <GraduationCap className="w-4 h-4" />, tab: "students" },
     { label: "Visitors", href: "/admin/dashboard?tab=visitors", icon: <Eye className="w-4 h-4" />, tab: "visitors" },
+    { label: "Features", href: "/admin/dashboard?tab=features", icon: <Activity className="w-4 h-4" />, tab: "features" },
     { label: "AI Usage", href: "/admin/dashboard?tab=ai-usage", icon: <Zap className="w-4 h-4" />, tab: "ai-usage" },
     { label: "Logs", href: "/admin/dashboard?tab=logs", icon: <Terminal className="w-4 h-4" />, tab: "logs" },
 ];
@@ -45,7 +48,13 @@ const MODERATION_NAV: NavItem[] = [
 const MANAGEMENT_NAV: NavItem[] = [
     { label: "Users", href: "/admin/dashboard?tab=users", icon: <Users className="w-4 h-4" />, tab: "users" },
     { label: "Content", href: "/admin/dashboard?tab=content", icon: <FileText className="w-4 h-4" />, tab: "content" },
-    { label: "Curriculum", href: "/admin/dashboard?tab=curriculum", icon: <BookOpen className="w-4 h-4" />, tab: "curriculum" },
+    { label: "Site pages", href: "/admin/dashboard?tab=pages", icon: <FileText className="w-4 h-4" />, tab: "pages" },
+    { label: "Calendar", href: "/admin/dashboard?tab=calendar", icon: <CalendarDays className="w-4 h-4" />, tab: "calendar" },
+    { label: "Announcements", href: "/admin/dashboard?tab=announcements", icon: <Megaphone className="w-4 h-4" />, tab: "announcements" },
+    { label: "Feature switches", href: "/admin/dashboard?tab=switches", icon: <Power className="w-4 h-4" />, tab: "switches" },
+    { label: "Majors", href: "/admin/dashboard?tab=majors", icon: <GraduationCap className="w-4 h-4" />, tab: "majors" },
+    { label: "Courses", href: "/admin/dashboard?tab=courses", icon: <BookOpen className="w-4 h-4" />, tab: "courses" },
+    { label: "Student courses", href: "/admin/dashboard?tab=curriculum", icon: <BookOpen className="w-4 h-4" />, tab: "curriculum" },
     { label: "Settings", href: "/admin/settings", icon: <Settings2 className="w-4 h-4" /> },
 ];
 

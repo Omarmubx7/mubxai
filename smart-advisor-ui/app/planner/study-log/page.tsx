@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session-server";
 import PlannerStudyLogClient from "@/components/PlannerStudyLogClient";
+import FeatureOff from "@/components/FeatureOff";
+import { pageFeatureOff } from "@/lib/features-server";
 
 export const metadata: Metadata = {
     title: "Study Log — Semester Planner",
@@ -12,6 +14,8 @@ export const metadata: Metadata = {
     robots: { index: false, follow: true },
 };
 export default async function PlannerStudyLogPage() {
+    const off = await pageFeatureOff("studyLog");
+    if (off) return <FeatureOff {...off} />;
     const session = await getSession();
     if (!session) {
         redirect("/");

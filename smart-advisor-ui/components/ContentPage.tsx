@@ -7,6 +7,8 @@ interface ContentPageProps {
     eyebrow?: string;
     title: string;
     lede?: string;
+    /** Small line under the lede, e.g. "Last updated: …". */
+    meta?: string;
     children: React.ReactNode;
     width?: "default" | "wide";
 }
@@ -20,6 +22,7 @@ export default function ContentPage({
     eyebrow,
     title,
     lede,
+    meta,
     children,
     width = "default",
 }: Readonly<ContentPageProps>) {
@@ -55,6 +58,7 @@ export default function ContentPage({
                             {lede}
                         </p>
                     )}
+                    {meta && <p className="text-sm font-medium text-[#5a6472]">{meta}</p>}
                 </header>
 
                 <div className="space-y-14 text-[#222d32]/85 leading-relaxed font-medium">

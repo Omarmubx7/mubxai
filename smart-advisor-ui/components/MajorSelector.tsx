@@ -1,7 +1,9 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { MAJORS, MajorKey } from "@/lib/useMajor";
+import type { MajorKey } from "@/lib/useMajor";
+import type { Major } from "@/lib/majors";
+import { useMajors } from "@/components/SiteDataProvider";
 import { ArrowRight } from "lucide-react";
 import Image from "next/image";
 
@@ -58,7 +60,7 @@ const majorAccent: Record<string, string> = {
     "mechanical_engineering": "#c5ac75", // gold
 };
 
-function MajorCard({ major, onSelect }: { major: typeof MAJORS[number]; onSelect: (key: MajorKey) => void }) {
+function MajorCard({ major, onSelect }: { major: Major; onSelect: (key: MajorKey) => void }) {
     const accent = majorAccent[major.key] ?? "#dc4835";
     const glow = majorGlow[major.key] ?? "rgba(220,72,53,0.15)";
 
@@ -102,6 +104,7 @@ function MajorCard({ major, onSelect }: { major: typeof MAJORS[number]; onSelect
 }
 
 export default function MajorSelector({ onSelect, onCancel }: MajorSelectorProps) {
+    const MAJORS = useMajors();
     return (
         <div className="relative min-h-screen flex items-center justify-center px-4 overflow-hidden">
 

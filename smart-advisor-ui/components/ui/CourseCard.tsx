@@ -5,6 +5,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle, Circle, Lock, AlertCircle, Sparkles, ChevronDown, Target, Copy, Check } from "lucide-react";
 import { Course } from "../../types";
 import { useToast } from "./Toast";
+import { matchPlanCode } from "@/lib/course-code";
+import { useFeature } from "@/components/SiteDataProvider";
 
 interface CourseCardProps {
     course: Course;
@@ -23,13 +25,14 @@ interface CourseCardProps {
     isDimmed?: boolean;
 }
 
-function parsePrereqCodes(prereq: string): string[] {
-    const matches = prereq.matchAll(/\b\d{6,10}\b/g);
-    return [...new Set([...matches].map((m) => {
-        let code = m[0];
-        if (code.length === 10 && code.startsWith("00")) code = code.slice(2);
-        return code;
-    }))];
+/**
+ * Prerequisite codes in the plan's own spelling ("106201" -> "00106201"), so
+ * the chip's name lookup and its missing/met colour match the tracker.
+ * 4-digit codes are the 2008 plans' format.
+ */
+function parsePrereqCodes(prereq: string, planCodes: { has(code: string): boolean }): string[] {
+    const matches = prereq.matchAll(/\b\d{4,10}\b/g);
+    return [...new Set([...matches].map((m) => matchPlanCode(m[0], planCodes) ?? m[0]))];
 }
 
 /** Framework accent colours — light mode */
@@ -39,9 +42,20 @@ const fw: Record<string, { badge: string; dot: string }> = {
     HND: { badge: "text-[#43aad7] border-[#43aad7]/20 bg-[#43aad7]/5", dot: "bg-[#43aad7]" },
 };
 
+/**
+ * The credit-hour minimum in a prerequisite: ">= 90", "> 100 Cr. Hrs.",
+ * "+ 80 Credit Hours", "Completion of 90 CHs". "up to 12 hrs" is not a minimum.
+ */
 function extractRequiredCH(prereq: string): number | null {
-    const m = />=\s*(\d+)/.exec(prereq);
-    return m ? Number.parseInt(m[1], 10) : null;
+    const re = /(?:>=\s*(\d+))|(?:>\s*(\d+))|(\d+)\s*(?:CR\.?\s*HRS?\.?|HRS?\b|HOURS?|CHS?\b|CREDITS?)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(prereq)) !== null) {
+        if (/UP\s+TO\s*$/i.test(prereq.slice(Math.max(0, m.index - 8), m.index))) continue;
+        if (m[1]) return Number.parseInt(m[1], 10);
+        if (m[2]) return Number.parseInt(m[2], 10) + 1;
+        if (m[3]) return Number.parseInt(m[3], 10);
+    }
+    return null;
 }
 
 function StatusIcon({ isLocked, hasPrereqWarning, isCompleted, isInProgress, isSandboxSelected }: Readonly<{ isLocked: boolean; hasPrereqWarning?: boolean; isCompleted: boolean; isInProgress?: boolean; isSandboxSelected?: boolean }>) {
@@ -247,7 +261,8 @@ function CourseCard({
     isSandboxSelected = false,
     isDimmed = false,
 }: Readonly<CourseCardProps>) {
-    const prereqCodes = course.prereq ? parsePrereqCodes(course.prereq) : [];
+    const notesOn = useFeature("notes");
+    const prereqCodes = course.prereq ? parsePrereqCodes(course.prereq, new Set(Object.keys(courseMap))) : [];
     const requiredCH = course.prereq ? extractRequiredCH(course.prereq) : null;
     const hasCHRule = requiredCH !== null;
     const hasOtherText = !!course.prereq && prereqCodes.length === 0 && !hasCHRule;
@@ -404,14 +419,14 @@ function CourseCard({
                     <span className={`sm:hidden inline-flex items-center gap-1 text-[10px] font-black px-1.5 py-0.5 rounded-full border tracking-wider uppercase ${accent.badge}`}>
                         {course.framework}
                     </span>
-                    <button
+                    {notesOn && onOpenNotes && <button
                         onClick={(e) => { e.stopPropagation(); onOpenNotes?.(); }}
                         className="hidden sm:flex items-center gap-1.5 py-1 px-3 rounded-lg bg-[#edf1f6] border border-[#dde3ec] hover:border-[#dc4835] hover:bg-[#dc4835]/5 transition-all group/notes min-h-8"
                         title="Course Notes"
                     >
                         <Sparkles className="w-3.5 h-3.5 text-[#5a6472] group-hover/notes:text-[#dc4835] transition-colors" />
                         <span className="text-xs font-bold text-[#5a6472] group-hover/notes:text-[#dc4835] transition-colors">Notes</span>
-                    </button>
+                    </button>}
                 </div>
 
                 <span className={`text-xs font-black tracking-widest px-3 py-1.5 rounded-lg border-2 transition-all duration-300

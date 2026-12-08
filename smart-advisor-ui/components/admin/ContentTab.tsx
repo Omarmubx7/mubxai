@@ -160,12 +160,9 @@ export default function ContentTab({ adminSecret }: { readonly adminSecret: stri
                             onChange={(e) => patchContent({ contactEmail: e.target.value })}
                         />
                     </Field>
-                    <Field label="Terms last updated">
-                        <TextInput
-                            value={content.termsLastUpdated}
-                            onChange={(e) => patchContent({ termsLastUpdated: e.target.value })}
-                        />
-                    </Field>
+                    <p className="self-end pb-2 text-[11px] text-[#5a6472]">
+                        Used wherever a page says <code>{'{email}'}</code>. Page text and &quot;last updated&quot; dates are in <strong>Site pages</strong>.
+                    </p>
                 </div>
             </AdminCard>
 

@@ -20,6 +20,7 @@ import type {
 } from "@/lib/course-tree/types";
 import OutlineTree from "./OutlineTree";
 import DependencyMap from "./DependencyMap";
+import { useTrackWhen } from "@/lib/analytics";
 
 export type TreeSubMode = "outline" | "map";
 
@@ -72,6 +73,7 @@ export default function CourseTreeView({
     useEffect(() => {
         safeStorage.set(TREE_MODE_KEY, mode);
     }, [mode]);
+    useTrackWhen("course_map_open", mode === "map");
 
     const graph = useMemo(() => buildCourseGraph(data, rules), [data, rules]);
 

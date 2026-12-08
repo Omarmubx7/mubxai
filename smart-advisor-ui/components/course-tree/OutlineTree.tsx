@@ -20,6 +20,7 @@ import type {
     OutlineYearGroup,
 } from "@/lib/course-tree/types";
 import { NodeStatusIcon, FrameworkBadge, nodeTone, statusLabel } from "./visuals";
+import { useFeature } from "@/components/SiteDataProvider";
 
 const LEVEL_THEME: Record<number, { color: string; bg: string; border: string }> = {
     1: { color: "#dc4835", bg: "rgba(220,72,53,0.06)", border: "rgba(220,72,53,0.22)" },
@@ -227,6 +228,7 @@ function CategoryBranch({
     onFocus,
     isMobile,
 }: Readonly<CategoryBranchProps>) {
+    const notesOn = useFeature("notes");
     const theme = CATEGORY_THEME[category.label] ?? CATEGORY_THEME["Department Requirements"];
     const pct = percent(category.completedCH, category.totalCH);
 
@@ -330,7 +332,7 @@ function CategoryBranch({
                                             >
                                                 <Focus className="w-3.5 h-3.5" />
                                             </button>
-                                            <button
+                                            {notesOn && <button
                                                 type="button"
                                                 onClick={() => onOpenNotes(node.course)}
                                                 title="Open course notes"
@@ -338,7 +340,7 @@ function CategoryBranch({
                                                 className="flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-[#5a6472] transition-colors hover:border-[#dde3ec] hover:bg-white hover:text-[#dc4835]"
                                             >
                                                 <Sparkles className="w-3.5 h-3.5" />
-                                            </button>
+                                            </button>}
                                         </span>
                                     </div>
                                 );

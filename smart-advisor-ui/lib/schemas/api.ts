@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 // Shared schemas
-export const dateString = z.string().datetime({ offset: true }).or(z.string());
+// Any string Date can read ("2026-09-01" or a full ISO time); garbage like
+// "abc" used to pass and then crash the database write.
+export const dateString = z.string().max(64).refine((s) => !Number.isNaN(Date.parse(s)), { message: "Invalid date" });
 
 // Student Profile
 export const studentProfileSchema = z.object({
@@ -24,12 +26,15 @@ export const studySessionSchema = z.object({
 
 // Semesters
 export const semesterSchema = z.object({
-    name: z.string().min(1),
-    type: z.string().min(1),
-    year: z.union([z.string(), z.number()]).optional(),
+    name: z.string().min(1).max(100),
+    type: z.string().min(1).max(30),
+    year: z.union([z.string().regex(/^\d{4}$/), z.number().int().min(2000).max(2100)]).optional(),
     start_date: dateString.optional().nullable(),
     end_date: dateString.optional().nullable(),
 });
+
+/** Editing a semester: every field optional (the dates dialog sends only the dates). */
+export const semesterUpdateSchema = semesterSchema.partial();
 
 // Semester Notes
 export const createSemesterNoteSchema = z.object({
@@ -44,26 +49,28 @@ export const updateSemesterNoteSchema = createSemesterNoteSchema.extend({
 
 // Courses
 export const createCourseSchema = z.object({
-    semester_id: z.number(),
-    name: z.string().min(1),
-    code: z.string().min(1),
-    credits: z.number().min(0),
-    instructor_name: z.string().optional().nullable(),
-    location: z.string().optional().nullable(),
+    semester_id: z.number().int(),
+    name: z.string().trim().min(1).max(200),
+    code: z.string().trim().min(1).max(50),
+    credits: z.number().min(0).max(30),
+    instructor_name: z.string().max(200).optional().nullable(),
+    location: z.string().max(200).optional().nullable(),
 });
 
 export const updateCourseSchema = z.object({
-    code: z.string().optional(),
-    name: z.string().optional(),
-    credits: z.number().optional(),
-    status: z.string().optional(),
-    grade_letter: z.string().optional().nullable(),
-    grade_point: z.number().optional().nullable(),
-    final_mark: z.number().optional().nullable(),
+    code: z.string().trim().min(1).max(50).optional(),
+    name: z.string().trim().min(1).max(200).optional(),
+    credits: z.number().min(0).max(30).optional(),
+    status: z.enum(["planned", "in_progress", "completed", "dropped", "failed"]).optional(),
+    grade_letter: z.string().max(5).optional().nullable(),
+    grade_point: z.number().min(0).max(4).optional().nullable(),
+    final_mark: z.number().min(0).max(100).optional().nullable(),
     is_completed: z.boolean().optional(),
-    instructor_name: z.string().optional().nullable(),
-    location: z.string().optional().nullable(),
-    class_schedule: z.record(z.unknown()).optional().nullable(),
+    instructor_name: z.string().max(200).optional().nullable(),
+    location: z.string().max(200).optional().nullable(),
+    // The UI sends a text schedule ("Sun/Tue 10:00-11:30"); the column is Json,
+    // so a string, object or list are all valid. (Was record-only: every save failed.)
+    class_schedule: z.union([z.string().max(500), z.record(z.unknown()), z.array(z.unknown()).max(50)]).optional().nullable(),
     midterm_date: dateString.optional().nullable(),
     final_date: dateString.optional().nullable(),
 });

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { BookOpen, Search, RefreshCw, Pencil, Loader2, X, Save, CheckCircle2 } from 'lucide-react';
-import { AdminCard, AdminButton, Field, TextInput } from '@/components/admin/ui';
+import { AdminCard, AdminButton, Field, TextInput, Select } from '@/components/admin/ui';
+import { GRADE_MAP } from '@/lib/grading';
 
 interface CourseRow {
     id: number;
@@ -27,7 +28,14 @@ interface CourseRow {
     } | null;
 }
 
-const STATUS_OPTIONS = ['planned', 'in_progress', 'completed', 'dropped'] as const;
+const STATUS_OPTIONS = [
+    { value: 'planned', label: 'Planned' },
+    { value: 'in_progress', label: 'In progress' },
+    { value: 'completed', label: 'Completed' },
+    { value: 'dropped', label: 'Dropped' },
+];
+const CREDIT_OPTIONS = Array.from({ length: 13 }, (_, i) => ({ value: String(i), label: `${i} CH` }));
+const GRADE_OPTIONS = Object.entries(GRADE_MAP).map(([value, g]) => ({ value, label: `${value} · ${g.label}` }));
 
 interface EditState {
     name: string;
@@ -297,25 +305,19 @@ export default function CurriculumTab({ adminSecret }: { readonly adminSecret: s
                                 />
                             </Field>
                             <Field label="Credits">
-                                <TextInput
-                                    type="number"
-                                    step="0.5"
+                                <Select
                                     value={form.credits}
-                                    onChange={(e) => setForm({ ...form, credits: e.target.value })}
+                                    options={CREDIT_OPTIONS}
+                                    onValueChange={(v) => setForm({ ...form, credits: v })}
                                 />
                             </Field>
                             <Field label="Status">
-                                <select
+                                <Select
                                     value={form.status}
-                                    onChange={(e) => setForm({ ...form, status: e.target.value })}
-                                    className="w-full rounded-xl border border-[#dde3ec] bg-white px-3 py-2 text-sm text-[#222d32] outline-none focus:border-[#dc4835]/40 focus:ring-2 focus:ring-[#dc4835]/25"
-                                >
-                                    {STATUS_OPTIONS.map((s) => (
-                                        <option key={s} value={s}>
-                                            {s}
-                                        </option>
-                                    ))}
-                                </select>
+                                    options={STATUS_OPTIONS}
+                                    placeholder="—"
+                                    onValueChange={(v) => setForm({ ...form, status: v })}
+                                />
                             </Field>
                             <Field label="Instructor">
                                 <TextInput
@@ -329,19 +331,21 @@ export default function CurriculumTab({ adminSecret }: { readonly adminSecret: s
                                     onChange={(e) => setForm({ ...form, location: e.target.value })}
                                 />
                             </Field>
-                            <Field label="Grade letter">
-                                <TextInput
+                            <Field label="Grade">
+                                <Select
                                     value={form.grade_letter}
-                                    onChange={(e) => setForm({ ...form, grade_letter: e.target.value })}
+                                    options={GRADE_OPTIONS}
+                                    placeholder="No grade"
+                                    onValueChange={(v) => setForm({
+                                        ...form,
+                                        grade_letter: v,
+                                        // Points always follow the grade, so they can't disagree.
+                                        grade_point: v && GRADE_MAP[v] ? String(GRADE_MAP[v].points) : '',
+                                    })}
                                 />
                             </Field>
-                            <Field label="Grade point">
-                                <TextInput
-                                    type="number"
-                                    step="0.01"
-                                    value={form.grade_point}
-                                    onChange={(e) => setForm({ ...form, grade_point: e.target.value })}
-                                />
+                            <Field label="Grade point" hint="Set from the grade">
+                                <TextInput value={form.grade_point} readOnly disabled />
                             </Field>
                             <Field label="Final mark">
                                 <TextInput

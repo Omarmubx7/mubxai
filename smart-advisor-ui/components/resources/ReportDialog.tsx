@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { X, Flag } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import type { ResourceItem } from "./ResourceCard";
+import { useTrackWhen } from "@/lib/analytics";
 
 const REASONS = [
     { value: "broken_link", label: "Broken link" },
@@ -18,9 +19,9 @@ interface ReportDialogProps {
 }
 
 export default function ReportDialog({ resource, onClose }: Readonly<ReportDialogProps>) {
+    useTrackWhen("resource_report_open", !!resource);
     const [reason, setReason] = useState("");
     const [detail, setDetail] = useState("");
-    const [createdBy, setCreatedBy] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const { toast } = useToast();
     const dialogRef = useRef<HTMLDivElement>(null);
@@ -59,7 +60,6 @@ export default function ReportDialog({ resource, onClose }: Readonly<ReportDialo
                     resource_id: resource.id,
                     reason,
                     detail: detail || undefined,
-                    created_by: createdBy || undefined,
                 }),
             });
 
@@ -72,7 +72,6 @@ export default function ReportDialog({ resource, onClose }: Readonly<ReportDialo
             onClose();
             setReason("");
             setDetail("");
-            setCreatedBy("");
         } catch (err) {
             toast(err instanceof Error ? err.message : "Failed to submit report", "error");
         } finally {
@@ -155,20 +154,6 @@ export default function ReportDialog({ resource, onClose }: Readonly<ReportDialo
                                 rows={2}
                                 className="w-full px-3 py-2 rounded-lg border border-[#dde3ec] text-sm text-[#222d32] placeholder:text-[#5a6472]/50 focus:outline-none focus:border-[#dc4835] focus:ring-2 focus:ring-[#dc4835]/10 resize-none transition-all duration-200"
                                 placeholder="Any extra context..."
-                            />
-                        </div>
-
-                        <div>
-                            <label htmlFor="report-name" className="text-xs font-bold text-[#222d32] mb-1 block">
-                                Your name (optional)
-                            </label>
-                            <input
-                                id="report-name"
-                                type="text"
-                                value={createdBy}
-                                onChange={(e) => setCreatedBy(e.target.value)}
-                                className="w-full px-3 py-2 rounded-lg border border-[#dde3ec] text-sm text-[#222d32] placeholder:text-[#5a6472]/50 focus:outline-none focus:border-[#dc4835] focus:ring-2 focus:ring-[#dc4835]/10 transition-all duration-200"
-                                placeholder="Anonymous"
                             />
                         </div>
 

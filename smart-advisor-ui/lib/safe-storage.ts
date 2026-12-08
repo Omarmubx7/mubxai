@@ -124,6 +124,14 @@ export const safeStorage = {
                 } catch (_e) {
                     return false;
                 }
+            },
+            remove: (key: string): boolean => {
+                try {
+                    getStores().session.removeItem(key);
+                    return true;
+                } catch (_e) {
+                    return false;
+                }
             }
         }
     };

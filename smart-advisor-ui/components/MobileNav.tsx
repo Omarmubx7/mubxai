@@ -6,11 +6,13 @@ import { Home, CalendarDays, Settings2, LogOut, Bot, BookOpen } from "lucide-rea
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "@/lib/session-stub";
+import { useFeature } from "@/components/SiteDataProvider";
+import type { FeatureKey } from "@/lib/features";
 
-const NAV_ITEMS = [
+const NAV_ITEMS: Array<{ label: string; icon: typeof Home; href: string; external?: boolean; feature?: FeatureKey }> = [
     { label: "Tracker", icon: Home, href: "/" },
-    { label: "Planner", icon: CalendarDays, href: "/planner" },
-    { label: "Bot", icon: Bot, href: "https://bot.mubx.dev", external: true },
+    { label: "Planner", icon: CalendarDays, href: "/planner", feature: "planner" },
+    { label: "Bot", icon: Bot, href: "https://bot.mubx.dev", external: true, feature: "bot" },
     { label: "Resources", icon: BookOpen, href: "/resources" },
     { label: "Settings", icon: Settings2, href: "/planner/settings" },
 ];
@@ -18,6 +20,9 @@ const NAV_ITEMS = [
 export default function MobileNav() {
     const pathname = usePathname();
     const { status } = useSession();
+    const plannerOn = useFeature("planner");
+    const botOn = useFeature("bot");
+    const items = NAV_ITEMS.filter((i) => (i.feature === "planner" ? plannerOn : i.feature === "bot" ? botOn : true));
 
     if (status !== "authenticated") {
         return null;
@@ -30,7 +35,7 @@ export default function MobileNav() {
             style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
         >
             <div className="w-full max-w-lg flex items-center justify-around px-2 pt-2 pb-1">
-                {NAV_ITEMS.map((item) => {
+                {items.map((item) => {
                     const isActive = item.external ? false : pathname === item.href || (item.href === "/" && pathname === "/");
 
                     const linkProps = item.external

@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from "@/lib/session-server";
 import { prisma } from "@/lib/prisma";
 import { resolveAuthenticatedUser } from "@/lib/resolve-user";
-import { buildCourseCreditMap, getCompletedEntryCode } from "@/lib/grading";
 import { computeAcademicMetrics, getJordanDayKey } from "@/lib/planner-academics";
-import curriculumData from '@/public/data/curriculum.json';
-import curriculumRulesData from '@/public/data/curriculum_rules.json';
+import { getContent, getPlan2008Majors, progressWithAliases } from "@/lib/content-server";
 import { activePlan, progressKey } from "@/lib/study-plan";
 import { getPlanCurriculum, totalCreditsFor } from "@/lib/study-plan-server";
 
@@ -13,33 +11,9 @@ import { getPlanCurriculum, totalCreditsFor } from "@/lib/study-plan-server";
 interface DegreeTypeEntry { major_keys: string[]; total_credits: number }
 type CurriculumRulesRecord = Record<string, unknown> & { degree_types?: Record<string, DegreeTypeEntry> };
 
-// In-memory cache for static curriculum data
-let curriculumCache: Record<string, unknown> | null = null;
-let rulesCache: CurriculumRulesRecord | null = null;
-
-async function getCurriculum() {
-    if (!curriculumCache) {
-        try {
-            curriculumCache = curriculumData as unknown as Record<string, unknown>;
-        } catch (e) {
-            console.error("Failed to load curriculum cache", e);
-            return null;
-        }
-    }
-    return curriculumCache;
-}
-
-async function getCurriculumRules() {
-    if (!rulesCache) {
-        try {
-            rulesCache = curriculumRulesData as unknown as CurriculumRulesRecord;
-        } catch (e) {
-            console.error("Failed to load rules cache", e);
-            return null;
-        }
-    }
-    return rulesCache;
-}
+// Published curriculum (admin-editable; falls back to the bundled files).
+const getCurriculum = () => getContent<Record<string, unknown>>("curriculum.legacy");
+const getCurriculumRules = () => getContent<CurriculumRulesRecord>("curriculum.rules");
 
 interface UpcomingEventLike {
     id: string | number;
@@ -76,13 +50,12 @@ export async function GET(_req: NextRequest) {
             return NextResponse.json({ error: "User profile not found in database" }, { status: 404 });
         }
 
+        // Only this account's profile. (The old OR filter turned into an empty
+        // filter for accounts without a student_id and returned ANY profile.)
         const profile = user.student_profile || await prisma.studentProfile.findFirst({
-            where: {
-                OR: [
-                    { user_id: user.id },
-                    { student_id: user.student_id ?? undefined }
-                ]
-            }
+            where: user.student_id
+                ? { OR: [{ user_id: user.id }, { student_id: user.student_id }] }
+                : { user_id: user.id }
         });
 
         if (!profile) {
@@ -139,26 +112,26 @@ export async function GET(_req: NextRequest) {
             prisma.studySession.findMany({
                 where: { user_id: user.id },
                 include: { course: true },
-                orderBy: { created_at: 'desc' },
+                orderBy: { date: 'desc' },
                 take: 100 
             }),
             prisma.quest.findMany({
                 where: { user_id: user.id, status: "active" },
                 include: { course: true }
             }),
-            // Only query StudentProgress if we have both student_id and major
-            (profile?.student_id && profile?.major)
-                ? prisma.studentProgress.findUnique({
-                    where: { 
-                        student_id_major: { 
-                            student_id: profile.student_id,
-                            major: progressKey(profile.major, profile.cohort)
-                        } 
-                    }
+            // The tracker's progress row, found by account (that is how it is
+            // saved); the student-id key is only a fallback.
+            profile?.major
+                ? prisma.studentProgress.findFirst({
+                    where: {
+                        major: progressKey(profile.major, profile.cohort),
+                        OR: [{ user_id: user.id }, ...(profile.student_id ? [{ student_id: profile.student_id, user_id: user.id }] : [])],
+                    },
+                    orderBy: { updated_at: 'desc' },
                 })
                 : Promise.resolve(null),
-            activePlan(profile?.major, profile?.cohort) === "2008"
-                ? Promise.resolve(getPlanCurriculum("2008"))
+            activePlan(profile?.major, profile?.cohort, await getPlan2008Majors()) === "2008"
+                ? getPlanCurriculum("2008")
                 : getCurriculum(),
             getCurriculumRules(),
             prisma.calendarEvent.findMany({
@@ -190,9 +163,9 @@ export async function GET(_req: NextRequest) {
         // 5. GPA — pure computation shared with the rewards endpoint.
         // No DB writes here; daily XP / GPA-history writes moved to
         // POST /api/planner/rewards (called once per Jordan day by the client).
-        const { cgpa, classification, completedCredits } = computeAcademicMetrics({
+        const { cgpa, classification, completedCredits, gpaCredits } = computeAcademicMetrics({
             semesters,
-            progressCompleted: progress?.completed,
+            progressCompleted: progress ? await progressWithAliases(progress.completed, progress.major) : undefined,
             curriculum,
             profile,
         });
@@ -234,24 +207,6 @@ export async function GET(_req: NextRequest) {
         const upcomingEvents = nextWeekEvents.length > 0 ? nextWeekEvents.slice(0, 5) : combinedEvents.slice(0, 5);
         const upcomingEventsLabel = nextWeekEvents.length > 0 ? "Upcoming 7 Days" : "Upcoming Deadlines";
 
-        // 7. Progress
-        if (progress?.completed && curriculum) {
-            let completedList: (string | { code: string; grade?: string })[] = [];
-            try {
-                const raw = progress.completed;
-                completedList = typeof raw === 'string'
-                    ? (JSON.parse(raw) as (string | { code: string; grade?: string })[])
-                    : (raw as (string | { code: string; grade?: string })[]);
-            } catch { /* ok */ }
-
-            const creditMap = buildCourseCreditMap(curriculum);
-            const _completedCreditsFromTracker = (completedList || []).reduce((total, entry) => {
-                const code = getCompletedEntryCode(entry);
-                if (!code) return total;
-                return total + (creditMap.get(code) ?? 3);
-            }, 0);
-        }
-
         // 8. Trends
         const dayTrend = new Map<string, number>();
         const courseMap = new Map<number, { name: string; id: number; total: number }>();
@@ -263,7 +218,9 @@ export async function GET(_req: NextRequest) {
         }
 
         for (const session of studySessions) {
-            const dateStr = session.created_at ? getJordanDayKey(new Date(session.created_at)) : '';
+            // The day the study happened (a back-dated session belongs to its own day).
+            const when = session.date ?? session.created_at;
+            const dateStr = when ? getJordanDayKey(new Date(when)) : '';
             if (dateStr) dayTrend.set(dateStr, (dayTrend.get(dateStr) || 0) + session.duration_minutes);
             
             if (session.course_id) {
@@ -302,20 +259,22 @@ export async function GET(_req: NextRequest) {
         }
 
         // 08-and-later students on a 2008 plan (139 CH). Legacy students are unchanged.
-        if (activePlan(profile?.major, profile?.cohort) === "2008") {
-            TOTAL_DEGREE_CH = totalCreditsFor(profile.major, profile.cohort);
+        if (activePlan(profile?.major, profile?.cohort, await getPlan2008Majors()) === "2008") {
+            TOTAL_DEGREE_CH = await totalCreditsFor(profile.major, profile.cohort);
         }
 
-        const currentCompletedCH = completedCredits;
-        const remainingCH = Math.max(0, TOTAL_DEGREE_CH - currentCompletedCH);
-        const currentTotalPoints = (cgpa * currentCompletedCH);
-        
-        const projectedDistinction = remainingCH > 0 
-            ? (currentTotalPoints + (4 * remainingCH)) / TOTAL_DEGREE_CH 
+        const remainingCH = Math.max(0, TOTAL_DEGREE_CH - completedCredits);
+        // GPA points only exist for graded credits, so project over those
+        // (ungraded/transfer credits used to be multiplied by the CGPA too).
+        const currentTotalPoints = cgpa * gpaCredits;
+        const projectedOver = gpaCredits + remainingCH;
+
+        const projectedDistinction = remainingCH > 0 && projectedOver > 0
+            ? (currentTotalPoints + (4 * remainingCH)) / projectedOver
             : cgpa;
-            
-        const projectedMerit = remainingCH > 0 
-            ? (currentTotalPoints + (3.2 * remainingCH)) / TOTAL_DEGREE_CH 
+
+        const projectedMerit = remainingCH > 0 && projectedOver > 0
+            ? (currentTotalPoints + (3.2 * remainingCH)) / projectedOver
             : cgpa;
 
         // 10. Tips

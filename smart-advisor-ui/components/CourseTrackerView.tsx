@@ -14,10 +14,12 @@ import { useToast } from './ui/Toast';
 import dynamic from 'next/dynamic';
 import { safeStorage } from '@/lib/safe-storage';
 import { isTrackerVisibleCourse } from '@/lib/constants';
-import { MAJOR_LIST } from '@/lib/majors';
+import { useAllMajors } from '@/components/SiteDataProvider';
 import type { CourseVisualState } from '@/lib/course-tree/types';
 import CourseTreeView from './course-tree/CourseTreeView';
 import SemesterSetupWizard from './SemesterSetupWizard';
+import { trackFeature } from "@/lib/analytics";
+import { useFeature } from "@/components/SiteDataProvider";
 
 const CourseNotesModal = dynamic(() => import('./CourseNotesModal'), {
     ssr: false,
@@ -82,7 +84,7 @@ export interface CourseTrackerViewProps {
     completedCourses: Map<string, string>;
     toggleCourse: (code: string) => void;
     updateCourseGrade: (code: string, grade: string) => void;
-    saveStatus: "saved" | "saving" | null;
+    saveStatus: "saved" | "saving" | "error" | null;
     previousGpaHistory?: { gpa: number | null, credits: number | null };
     setPreviousGpaHistory?: (val: { gpa: number | null, credits: number | null }) => void;
     resetProgress: () => void;
@@ -104,6 +106,8 @@ function CourseTrackerView({
     const [viewMode, setViewMode] = useState<"level" | "category" | "tree">("level");
     const [showResetConfirm, setShowResetConfirm] = useState(false);
     const [selectedCourseForNotes, setSelectedCourseForNotes] = useState<{ id: string; title: string } | null>(null);
+    const aiOn = useFeature("ai");
+    const plannerOn = useFeature("planner");
     const { toast } = useToast();
     const [isMobile, setIsMobile] = useState(false);
     const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
@@ -312,8 +316,8 @@ function CourseTrackerView({
     const ruleSet = degreeTypeValues.find((rs) => rs.major_keys.includes(majorKey)) ?? defaultRuleSet;
 
     const totalCredits = ruleSet.total_credits;
-    const MAX_DEPT_ELECTIVES = ruleSet.max_dept_electives || 3;
-    const MAX_UNI_ELECTIVES = ruleSet.max_uni_electives || 3;
+    const MAX_DEPT_ELECTIVES = ruleSet.max_dept_electives ?? 3; // ?? not ||: a cap of 0 (Game Design) must stay 0
+    const MAX_UNI_ELECTIVES = ruleSet.max_uni_electives ?? 3;
     const TOTAL_CAP = totalCredits;
 
     // ── University Requirements
@@ -598,11 +602,12 @@ function CourseTrackerView({
 
         // Check remaining quota client-side (best-effort) and show friendly message
         if (suggestRemaining === 0) {
-            setAiError("You've reached your AI suggestions limit (2 per 24 hours). Try again after the timer resets.");
+            setAiError("You've reached today's AI suggestions limit. Try again after the timer resets.");
             return;
         }
 
         try {
+            trackFeature("ai_suggest_click");
             const response = await fetch("/api/ai/suggest-courses", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -696,11 +701,12 @@ function CourseTrackerView({
             }
 
             if (scheduleRemaining === 0) {
-                setAiError("You've reached your AI schedule limit (2 per 24 hours). Try again after the timer resets.");
+                setAiError("You've reached today's AI schedule limit. Try again after the timer resets.");
                 setAiLoading(null);
                 return;
             }
 
+            trackFeature("ai_schedule_click");
             const response = await fetch("/api/ai/generate-schedule", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -865,9 +871,10 @@ function CourseTrackerView({
         [courseStates]
     );
 
+    const allMajors = useAllMajors();
     const majorLabel = useMemo(
-        () => MAJOR_LIST.find((major) => major.key === majorKey)?.label ?? majorKey,
-        [majorKey]
+        () => allMajors.find((major) => major.key === majorKey)?.label ?? majorKey,
+        [majorKey, allMajors]
     );
 
     const handleTreeToggle = useCallback(
@@ -945,6 +952,12 @@ function CourseTrackerView({
                                         className="flex items-center gap-2 text-xs font-bold text-[#5a6472]">
                                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                         Syncing…
+                                    </motion.span>
+                                )}
+                                {saveStatus === 'error' && (
+                                    <motion.span key="error" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                                        role="status" className="flex items-center gap-2 text-xs font-bold text-[#dc4835]">
+                                        Not saved
                                     </motion.span>
                                 )}
                                 {saveStatus === 'saved' && (
@@ -1046,14 +1059,14 @@ function CourseTrackerView({
                 }}
             />
 
-            <section className="rounded-xl border border-[#dde3ec] bg-white p-5 sm:p-6 space-y-4" style={{ boxShadow: '0 2px 8px rgba(34,45,50,0.07)' }}>
+            {(aiOn || (plannerOn && !loadingSemester && (!activeSemester || activeSemester.courses.length === 0))) && <section className="rounded-xl border border-[#dde3ec] bg-white p-5 sm:p-6 space-y-4" style={{ boxShadow: '0 2px 8px rgba(34,45,50,0.07)' }}>
                 <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                     <div>
-                        <h2 className="text-lg sm:text-xl font-black text-[#222d32] tracking-tight">MUBX AI Advisor</h2>
+                        <h2 className="text-lg sm:text-xl font-black text-[#222d32] tracking-tight">{aiOn ? "MUBX AI Advisor" : "Your semester"}</h2>
                         <p className="text-xs sm:text-sm text-[#5a6472]">Free AI-powered next-semester recommendations and study planning.</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        <div className="flex flex-col gap-1">
+                        {aiOn && <div className="flex flex-col gap-1">
                             <button
                                 onClick={() => void generateAiSuggestions()}
                                 disabled={aiLoading !== null}
@@ -1070,14 +1083,14 @@ function CourseTrackerView({
                                     Resets in {suggestCountdown}
                                 </span>
                             )}
-                        </div>
+                        </div>}
                         {loadingSemester && (
                             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[#dde3ec] bg-[#edf1f6] opacity-50">
                                 <div className="w-3 h-3 rounded-full bg-[#dde3ec] animate-pulse" />
                                 <span className="text-xs font-black uppercase tracking-wider text-[#5a6472]">Syncing...</span>
                             </div>
                         )}
-                        {!loadingSemester && activeSemester && activeSemester.courses.length > 0 && (
+                        {aiOn && !loadingSemester && activeSemester && activeSemester.courses.length > 0 && (
                             <div className="flex flex-col gap-1">
                                 <button
                                     onClick={() => void generateWeeklySchedule()}
@@ -1106,7 +1119,7 @@ function CourseTrackerView({
                                 )}
                             </div>
                         )}
-                        {!loadingSemester && (!activeSemester || activeSemester.courses.length === 0) && (
+                        {plannerOn && !loadingSemester && (!activeSemester || activeSemester.courses.length === 0) && (
                             <button
                                 onClick={() => setShowSetupWizard(true)}
                                 className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-[#f39c14] text-[#f39c14] text-xs font-black uppercase tracking-wider hover:bg-[#f39c14]/10 transition-colors"
@@ -1216,7 +1229,7 @@ function CourseTrackerView({
                         </div>
                     </div>
                 )}
-            </section>
+            </section>}
 
             <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#dde3ec]">
                 <div className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -1245,7 +1258,7 @@ function CourseTrackerView({
                             <button
                                 key={mode}
                                 type="button"
-                                onClick={() => setViewMode(mode)}
+                                onClick={() => { setViewMode(mode); trackFeature(`tracker_view_${mode}`); }}
                                 title={label}
                                 aria-pressed={viewMode === mode}
                                 data-testid={`view-mode-${mode}`}

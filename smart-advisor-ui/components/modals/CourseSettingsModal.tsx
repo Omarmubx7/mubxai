@@ -257,7 +257,7 @@ export default function CourseSettingsModal({ isOpen, onClose, course, semesterM
                                     <label htmlFor="courseStatus" className="text-xs font-bold text-[#5a6472]">Course Status</label>
                                     <select
                                         id="courseStatus" value={courseStatus} onChange={e => setCourseStatus(e.target.value)} disabled={!hasSemesterDateRange}
-                                        className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-emerald-500 transition-colors appearance-none text-[#222d32] disabled:opacity-50"
+                                        className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-[#dc4835] focus:ring-2 focus:ring-[#dc4835]/15 transition-colors appearance-none text-[#222d32] disabled:opacity-50"
                                     >
                                         <option value="planned" className="bg-white text-[#222d32]">Planned</option>
                                         <option value="in_progress" className="bg-white text-[#222d32]">In Progress</option>

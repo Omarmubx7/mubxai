@@ -1,6 +1,6 @@
 import type { Course } from "@/types";
-import { MAJOR_LIST, type MajorKey } from "./majors";
-import curriculumData from "@/public/data/curriculum.json";
+import { type MajorKey } from "./majors";
+import { getContent, getMajors } from "@/lib/content-server";
 
 export interface MajorCurriculum {
   key: MajorKey;
@@ -20,13 +20,9 @@ interface CurriculumFile {
   };
 }
 
-let cached: CurriculumFile | null = null;
-
-/** Read and cache the curriculum JSON. Server components only. */
+/** The published 07-and-earlier curriculum (admin-editable). Server only. */
 export async function loadCurriculum(): Promise<CurriculumFile> {
-  if (cached) return cached;
-  cached = curriculumData as unknown as CurriculumFile;
-  return cached;
+  return getContent<CurriculumFile>("curriculum.legacy");
 }
 
 export async function getMajorCurriculum(
@@ -42,7 +38,8 @@ export async function getAllMajorCurricula(): Promise<
   Array<{ major: MajorCurriculum; shared: CurriculumFile["shared"] }>
 > {
   const data = await loadCurriculum();
-  return MAJOR_LIST.flatMap((entry) => {
+  const majorList = (await getMajors()).filter((m) => !m.hidden);
+  return majorList.flatMap((entry) => {
     const major = data.majors[entry.key];
     return major ? [{ major, shared: data.shared }] : [];
   });
@@ -75,7 +72,7 @@ export async function getAllCourses(): Promise<
     for (const course of list ?? []) add(course, label);
   }
 
-  for (const entry of MAJOR_LIST) {
+  for (const entry of (await getMajors()).filter((m) => !m.hidden)) {
     const major = data.majors[entry.key];
     if (!major) continue;
     for (const course of major.department_requirements ?? []) add(course, entry.label);

@@ -77,6 +77,7 @@ import {
     YearHeaderNode,
 } from "./FlowCourseNode";
 import { FrameworkBadge } from "./visuals";
+import { useFeature } from "@/components/SiteDataProvider";
 
 const nodeTypes: NodeTypes = {
     courseNode: FlowCourseNode,
@@ -164,6 +165,7 @@ function DependencyMapContent({
     onOpenNotes,
     isMobile,
 }: Readonly<DependencyMapProps>) {
+    const notesOn = useFeature("notes");
     const { setCenter, setViewport, fitView, zoomIn, zoomOut, getViewport } = useReactFlow();
     const { zoom } = useViewport();
     const canvasRef = useRef<HTMLDivElement>(null);
@@ -1055,13 +1057,13 @@ function DependencyMapContent({
                                 <CheckCircle2 className="h-4 w-4" />
                                 {focusState.isCompleted ? "Mark not completed" : "Mark completed"}
                             </button>
-                            <button
+                            {notesOn && <button
                                 type="button"
                                 onClick={() => onOpenNotes(focusNode.course)}
                                 className="flex h-11 items-center gap-1.5 rounded-lg border border-[#dde3ec] px-3 text-sm font-bold text-[#5a6472] hover:border-[#dc4835] hover:text-[#dc4835] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#dc4835] cursor-pointer"
                             >
                                 <FileText className="h-4 w-4" /> Notes
-                            </button>
+                            </button>}
                         </div>
                     </section>
                 )}

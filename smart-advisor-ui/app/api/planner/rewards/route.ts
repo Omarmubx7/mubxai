@@ -1,3 +1,4 @@
+import { getPlan2008Majors, progressWithAliases } from '@/lib/content-server';
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/session-server';
 import { prisma } from '@/lib/prisma';
@@ -33,13 +34,12 @@ export async function POST() {
 
         if (!user) return NextResponse.json({ error: 'User profile not found' }, { status: 404 });
 
+        // Only this account's profile (the old OR became an empty filter for
+        // accounts without a student_id and could reward from another student's data).
         const profile = user.student_profile || await prisma.studentProfile.findFirst({
-            where: {
-                OR: [
-                    { user_id: user.id },
-                    { student_id: user.student_id ?? undefined },
-                ],
-            },
+            where: user.student_id
+                ? { OR: [{ user_id: user.id }, { student_id: user.student_id }] }
+                : { user_id: user.id },
         });
 
         const [semesters, progress] = await Promise.all([
@@ -47,14 +47,13 @@ export async function POST() {
                 where: { user_id: user.id },
                 include: { courses: true },
             }),
-            (profile?.student_id && profile?.major)
-                ? prisma.studentProgress.findUnique({
+            profile?.major
+                ? prisma.studentProgress.findFirst({
                     where: {
-                        student_id_major: {
-                            student_id: profile.student_id,
-                            major: progressKey(profile.major, profile.cohort),
-                        },
+                        major: progressKey(profile.major, profile.cohort),
+                        OR: [{ user_id: user.id }, ...(profile.student_id ? [{ student_id: profile.student_id, user_id: user.id }] : [])],
                     },
+                    orderBy: { updated_at: 'desc' },
                 })
                 : Promise.resolve(null),
         ]);
@@ -63,10 +62,10 @@ export async function POST() {
             user,
             {
                 semesters,
-                progressCompleted: progress?.completed,
-                curriculum: activePlan(profile?.major, profile?.cohort) === '2008'
-                    ? getPlanCurriculum('2008')
-                    : getCurriculum(),
+                progressCompleted: progress ? await progressWithAliases(progress.completed, progress.major) : undefined,
+                curriculum: activePlan(profile?.major, profile?.cohort, await getPlan2008Majors()) === '2008'
+                    ? await getPlanCurriculum('2008')
+                    : await getCurriculum(),
                 profile,
             },
             new Date()

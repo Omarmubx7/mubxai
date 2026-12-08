@@ -3,19 +3,6 @@ import { Prisma } from '@prisma/client';
 import { requireEnv } from '@/lib/env';
 
 /**
- * Drop all tables and recreate them. (Nuclear Reset)
- */
-export async function resetDB() {
-    // Drop in correct order of dependencies
-    // Prisma does not provide raw DROP efficiently cross-platform without raw execution
-    await prisma.$executeRawUnsafe(`
-        TRUNCATE TABLE user_badges, badges, quests, gamification_profiles, calendar_events, 
-        integration_tokens, admin_logs, study_sessions, gpa_history, course_notes, 
-        courses, semesters, accounts, users, visitor_logs, student_profile, student_progress RESTART IDENTITY CASCADE;
-    `);
-}
-
-/**
  * Visitor log data structure
  */
 export interface VisitorLog {
@@ -59,11 +46,15 @@ export async function resolveUserByString(identity: string) {
 
     const idLower = identity.toLowerCase();
 
-    // 0. Try numeric DB primary key (e.g. db_id.toString() = "42")
-    const numericId = Number(identity);
-    if (Number.isInteger(numericId) && numericId > 0) {
-        const user = await prisma.user.findUnique({ where: { id: numericId } });
-        if (user) return user;
+    // 0. Numeric DB primary key (callers pass db_id.toString(), e.g. "42").
+    // Only a plain number WITHOUT a leading zero: a student ID such as
+    // "0212" must not be read as user #212.
+    if (/^[1-9][0-9]{0,9}$/.test(identity)) {
+        const numericId = Number(identity);
+        if (numericId <= 2147483647) {
+            const byId = await prisma.user.findUnique({ where: { id: numericId } });
+            if (byId) return byId;
+        }
     }
 
     // 1. Try Student ID exactly (preserve leading zeros)
@@ -159,68 +150,72 @@ export async function getVisitorLogs(limit = 100) {
     }
 }
 
-/** Load a student's completed courses for a specific major */
-export async function loadProgress(studentId: string, major: string): Promise<string[]> {
+/** One entry of a saved progress list: a bare code (old saves) or {code, name, grade}. */
+export type ProgressEntry = string | { code: string; name?: string; grade?: string | number };
+
+/**
+ * Load a student's completed courses for a specific major.
+ *
+ * Looks the row up by account first (that is how saveProgress writes it), then
+ * by the student-id key the client used. A database error is THROWN, never
+ * turned into an empty list: an empty list makes the tracker look blank, and
+ * the next tick would save that over the student's real progress.
+ */
+export async function loadProgress(
+    user: { id: number },
+    studentId: string,
+    major: string
+): Promise<ProgressEntry[]> {
+    const byUser = await prisma.studentProgress.findFirst({
+        where: { user_id: user.id, major },
+        orderBy: { updated_at: 'desc' },
+    });
+    const record = byUser ?? await prisma.studentProgress.findFirst({
+        where: { student_id: studentId, major, user_id: user.id },
+    });
+    if (!record) return [];
     try {
-        const record = await prisma.studentProgress.findUnique({
-            where: {
-                student_id_major: {
-                    student_id: studentId,
-                    major: major
-                }
-            }
-        });
-        if (!record) return [];
-        return JSON.parse(record.completed) as string[];
-    } catch (e) {
-        console.error("Progress fetch error:", e);
-        return [];
+        const parsed: unknown = JSON.parse(record.completed);
+        return Array.isArray(parsed) ? (parsed as ProgressEntry[]) : [];
+    } catch {
+        // Unreadable JSON: report it instead of handing back an empty list.
+        throw new Error(`Corrupt progress row for user ${user.id} / ${major}`);
     }
 }
 
-/** Save a student's completed courses for a specific major */
-export async function saveProgress(studentId: string, major: string, completed: string[]): Promise<void> {
+/** Save a student's completed courses for a specific major (throws on failure). */
+export async function saveProgress(
+    user: { id: number; student_id: string | null },
+    studentId: string,
+    major: string,
+    completed: ProgressEntry[]
+): Promise<void> {
     const jsonStr = JSON.stringify(completed);
     const time = BigInt(Math.floor(Date.now() / 1000));
-    
-    const user = await resolveUserByString(studentId);
-    if (!user) return;
-    
-    // Try to find existing progress for this user and major
-    const existing = await prisma.studentProgress.findFirst({
-        where: { 
-            user_id: user.id,
-            major: major
-        }
-    });
+    const key = user.student_id || studentId;
+
+    // The row this account already owns for this major (by account, then by key).
+    const existing =
+        await prisma.studentProgress.findFirst({ where: { user_id: user.id, major } }) ??
+        await prisma.studentProgress.findFirst({ where: { student_id: key, major, user_id: user.id } });
 
     if (existing) {
         await prisma.studentProgress.update({
-            where: {
-                student_id_major: {
-                    student_id: existing.student_id,
-                    major: existing.major,
-                },
-            },
-            data: {
-                completed: jsonStr,
-                updated_at: time,
-                student_id: user.student_id || studentId
-            }
+            where: { student_id_major: { student_id: existing.student_id, major: existing.major } },
+            data: { completed: jsonStr, updated_at: time },
         });
-    } else {
-        await prisma.studentProgress.create({
-            data: {
-                student_id: user.student_id || studentId,
-                major: major,
-                completed: jsonStr,
-                updated_at: time,
-                user: {
-                    connect: { id: user.id }
-                }
-            }
-        });
+        return;
     }
+
+    await prisma.studentProgress.create({
+        data: {
+            student_id: key,
+            major,
+            completed: jsonStr,
+            updated_at: time,
+            user: { connect: { id: user.id } },
+        },
+    });
 }
 
 /** Get a summary of all students */

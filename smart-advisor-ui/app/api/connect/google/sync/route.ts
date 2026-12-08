@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getSession } from "@/lib/session-server";
-import { getIntegrationToken } from "@/lib/database";
+import { getIntegrationToken, createAdminLog } from "@/lib/database";
 import { prisma } from "@/lib/prisma";
+import { ammanDayKey, ammanInstant, addDays, dayKeyWeekday } from "@/lib/amman-day";
+import { featureOff } from "@/lib/features-server";
 
 type CourseDate = string | number | Date;
 type SyncResult = {
@@ -249,32 +251,31 @@ function calculateScheduleDates(schedule: { days: string[]; startH: number; star
     const dayToNum: Record<string, number> = { "Sun": 0, "Mon": 1, "Tue": 2, "Wed": 3, "Thu": 4, "Fri": 5, "Sat": 6 };
     const targetDays = new Set(schedule.days.map(d => dayToNum[d]).filter(n => n !== undefined));
 
+    // All wall-clock math is in Asia/Amman. (setHours/getDay use the
+    // server's zone, which is UTC on Cloudflare: a 10:00 class became 13:00.)
     let baseDate = new Date();
     if (semesterObj?.start_date) {
         const d = new Date(semesterObj.start_date as CourseDate);
         if (!Number.isNaN(d.getTime())) baseDate = d;
     }
 
-    const firstDate = new Date(baseDate);
-    firstDate.setHours(schedule.startH, schedule.startM, 0, 0);
-
+    let dayKey = ammanDayKey(baseDate);
     let attempts = 0;
-    while (!targetDays.has(firstDate.getDay()) && attempts < 7) {
-        firstDate.setDate(firstDate.getDate() + 1);
+    while (!targetDays.has(dayKeyWeekday(dayKey)) && attempts < 7) {
+        dayKey = addDays(dayKey, 1);
         attempts++;
     }
 
-    const start = new Date(firstDate);
-    const end = new Date(firstDate);
-    end.setHours(schedule.endH, schedule.endM, 0, 0);
+    const start = ammanInstant(dayKey, schedule.startH, schedule.startM);
+    const end = ammanInstant(dayKey, schedule.endH, schedule.endM);
 
-    let untilDate = new Date(baseDate.getTime() + 120 * 24 * 60 * 60 * 1000);
+    let untilKey = addDays(ammanDayKey(baseDate), 120);
     if (semesterObj?.end_date) {
         const d = new Date(semesterObj.end_date as CourseDate);
-        if (!Number.isNaN(d.getTime())) untilDate = d;
+        if (!Number.isNaN(d.getTime())) untilKey = ammanDayKey(d);
     }
 
-    untilDate.setHours(23, 59, 59, 0);
+    const untilDate = ammanInstant(untilKey, 23, 59, 59);
     const untilStr = untilDate.toISOString().replaceAll("-", "").replaceAll(":", "").split(".")[0] + "Z";
 
     return { start, end, untilStr };
@@ -410,6 +411,8 @@ function buildSyncStatusMessage(
 }
 
 export async function POST() {
+    const featureGate = await featureOff("googleCalendar");
+    if (featureGate) return featureGate;
     const session = await getSession();
     if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -508,6 +511,14 @@ export async function POST() {
             htuCalendarId,
             googleAccountEmail
         );
+
+        createAdminLog({
+            type: "calendar_sync",
+            message: `User ${user.id} synced Google Calendar (${successCount} ok, ${failCount} failed, ${skipCount} skipped)`,
+            details: { synced: successCount, failed: failCount, skipped: skipCount },
+            event_kind: "calendar_sync",
+            target_id: String(user.id),
+        }).catch(() => {});
 
         return NextResponse.json({
             success: true,

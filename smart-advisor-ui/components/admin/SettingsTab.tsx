@@ -53,7 +53,17 @@ export default function SettingsTab() {
             const res = await fetch("/api/admin/settings", {
                 method: "PUT",
                 headers: { "x-admin-secret": adminSecret, "Content-Type": "application/json" },
-                body: JSON.stringify(settings),
+                // Never send the hidden/restored resource lists: they are edited
+                // in Moderation, and this tab's copy may be stale.
+                body: JSON.stringify({
+                    ...settings,
+                    resources: {
+                        enabled: settings.resources.enabled,
+                        uploadsEnabled: settings.resources.uploadsEnabled,
+                        reportHideThreshold: settings.resources.reportHideThreshold,
+                        listLimit: settings.resources.listLimit,
+                    },
+                }),
             });
             if (!res.ok) throw new Error("Failed to save");
             const data = await res.json();
@@ -244,12 +254,6 @@ export default function SettingsTab() {
                             rows={3}
                             value={settings.content.uploadDisclaimer}
                             onChange={(e) => patch("content", { uploadDisclaimer: e.target.value })}
-                        />
-                    </Field>
-                    <Field label="Terms &quot;last updated&quot;">
-                        <TextInput
-                            value={settings.content.termsLastUpdated}
-                            onChange={(e) => patch("content", { termsLastUpdated: e.target.value })}
                         />
                     </Field>
                 </div>

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/session-server";
+import { resolveAuthenticatedUser } from "@/lib/resolve-user";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getR2Client, R2_BUCKET_NAME, R2_PUBLIC_URL } from "@/lib/r2";
@@ -18,6 +19,9 @@ function generateKey(filename: string): string {
 export async function POST(req: Request) {
     const session = await getSession();
     if (!session?.user) {
+        return NextResponse.json({ error: "You must be signed in to upload files." }, { status: 401 });
+    }
+    if (!(await resolveAuthenticatedUser(session))) {
         return NextResponse.json({ error: "You must be signed in to upload files." }, { status: 401 });
     }
 
@@ -56,7 +60,7 @@ export async function POST(req: Request) {
             );
         }
 
-        if (typeof fileSize !== "number" || !Number.isFinite(fileSize) || fileSize <= 0) {
+        if (typeof fileSize !== "number" || !Number.isInteger(fileSize) || fileSize <= 0) {
             return NextResponse.json({ error: "Missing required field: fileSize." }, { status: 400 });
         }
 
@@ -79,6 +83,9 @@ export async function POST(req: Request) {
             Bucket: R2_BUCKET_NAME,
             Key: key,
             ContentType: contentType,
+            // Signed into the URL, so the storage rejects a body of any other
+            // size: the limit above can't be dodged by lying about fileSize.
+            ContentLength: fileSize,
         });
 
         const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 300 });

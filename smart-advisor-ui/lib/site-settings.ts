@@ -67,8 +67,13 @@ export interface SiteSettings {
     resources: ResourceSettings;
     content: ContentSettings;
     ai: {
-        /** Max AI requests per user per day. */
+        /** Max AI requests per user per feature per (Amman) day. */
         dailyLimit: number;
+        /**
+         * Set by the admin's "Reset AI usage": calls before this time no longer
+         * count toward today's limit. Usage history itself is never deleted.
+         */
+        resetAt?: string | null;
     };
     maintenance: {
         enabled: boolean;
@@ -122,7 +127,10 @@ export const DEFAULT_SETTINGS: SiteSettings = {
         termsLastUpdated: "October 15, 2026",
     },
     ai: {
-        dailyLimit: 50,
+        // 2 is what the AI routes have always enforced; the admin setting now
+        // really controls it, so the default keeps today's behaviour.
+        dailyLimit: 2,
+        resetAt: null,
     },
     maintenance: {
         enabled: false,

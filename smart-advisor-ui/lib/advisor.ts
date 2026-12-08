@@ -1,4 +1,5 @@
 import { Course, PrerequisiteLogicRules } from '@/types';
+import { matchPlanCode as matchCode } from '@/lib/course-code';
 
 interface PrereqResult {
     isLocked: boolean;
@@ -20,19 +21,23 @@ function checkDepartmentApproval(prereqStr: string): PrereqResult | null {
     return null;
 }
 
+/** ">= N", "> N" or "N HRS / HOURS / CH / CREDITS / CR. HRS." (fresh RegExp: it is global). */
+const CREDIT_HOURS_PATTERN = () =>
+    /(?:>=\s*(\d+))|(?:>\s*(\d+))|(\d+)\s*(?:CR\.?\s*HRS?\.?|HRS?\b|HOURS?|CHS?\b|CREDITS?)/ig;
+
 function checkCreditHours(prereqStr: string, completedCredits: number): PrereqResult | null {
-    // Matches patterns like "90 credit hours", "30 CH", "60 credits completed", ">= 45"
-    // Using match with global flag to find all occurrences, then take the first valid match
-    const regex = /(?:>=\s*(\d+))|(\d+)\s*(?:HRS|HOURS?|CH|CREDITS?)/ig;
+    // Matches "90 credit hours", "30 CH", "60 credits completed", ">= 45",
+    // "> 100 Cr. Hrs." (strictly more). "up to 12 hrs" is an allowance, not a
+    // minimum, so it is skipped.
+    const regex = CREDIT_HOURS_PATTERN();
     let match;
     let required = 0;
-    // Find the first match with a captured number
     while ((match = regex.exec(prereqStr)) !== null) {
-        const numStr = match[1] || match[2];
-        if (numStr) {
-            required = Number.parseInt(numStr, 10);
-            break;
-        }
+        const before = prereqStr.slice(Math.max(0, match.index - 8), match.index);
+        if (/UP\s+TO\s*$/i.test(before)) continue;
+        if (match[1]) { required = Number.parseInt(match[1], 10); break; }
+        if (match[2]) { required = Number.parseInt(match[2], 10) + 1; break; }
+        if (match[3]) { required = Number.parseInt(match[3], 10); break; }
     }
     if (required > 0 && completedCredits < required) {
         return {
@@ -60,12 +65,19 @@ function checkPlacement(prereqStr: string, completed: Map<string, string> | Set<
 /**
  * Improved prerequisite parser that handles basic logical groups.
  */
+interface LogicResult {
+    isLocked: boolean;
+    missing: string[];
+    /** The requirement names a course outside this plan, so it can't be checked. */
+    external?: boolean;
+}
+
 function evaluateLogic(
     str: string,
     completed: Set<string> | Map<string, string>,
     rules: PrerequisiteLogicRules,
     allCodes: Set<string>
-): { isLocked: boolean; missing: string[] } {
+): LogicResult {
     const s = str.trim();
     if (!s) return { isLocked: false, missing: [] };
 
@@ -80,23 +92,36 @@ function evaluateLogic(
     // 1. Handle "OR" first (lowest precedence)
     if (s.includes(' OR ')) {
         const parts = s.split(/\s+OR\s+/i);
-        const results = parts.map(p => evaluateLogic(p, completed, rules, allCodes));
+        const codeRegex = new RegExp(rules.code_regex);
+        // A branch with no course code ("Placement test", "(up to 12 hrs
+        // Concurrent)") can't be checked, so it counts as external: it must not
+        // unlock an OR that also offers an in-plan course.
+        const results = parts.map(p => codeRegex.test(p)
+            ? evaluateLogic(p, completed, rules, allCodes)
+            : { isLocked: false, missing: [], external: true });
         
-        // If any branch is unlocked, the OR is unlocked
-        if (results.some(r => !r.isLocked)) {
+        // Unlocked when a branch is actually met. An external (not-in-plan)
+        // alternative only counts when no in-plan alternative exists;
+        // otherwise "A OR external-B" would never lock at all.
+        if (results.some(r => !r.isLocked && !r.external)) {
             return { isLocked: false, missing: [] };
         }
-        // If all locked, collect all possible missing codes (student can pick any)
-        return { isLocked: true, missing: results.flatMap(r => r.missing) };
+        if (results.every(r => r.external)) {
+            return { isLocked: false, missing: [], external: true };
+        }
+        // Still locked: list every in-plan option (student can pick any)
+        return { isLocked: true, missing: results.filter(r => !r.external).flatMap(r => r.missing) };
     }
 
-    // 2. Handle "AND" (higher precedence)
-    if (s.includes(' AND ') || s.includes(' & ')) {
-        const parts = s.split(/\s+(?:AND|&)\s+/i);
+    // 2. Handle "AND" (higher precedence). A comma list ("A, B") means all
+    // of them, as the course map reads it.
+    if (s.includes(' AND ') || s.includes(' & ') || s.includes(',')) {
+        const parts = s.split(/\s+(?:AND|&)\s+|\s*,\s*/i);
         const results = parts.map(p => evaluateLogic(p, completed, rules, allCodes));
         
-        const missing = results.filter(r => r.isLocked).flatMap(r => r.missing);
-        return { isLocked: missing.length > 0, missing };
+        const locked = results.filter(r => r.isLocked);
+        const missing = locked.flatMap(r => r.missing);
+        return { isLocked: locked.length > 0, missing };
     }
 
     // 3. Leaf node: extract code
@@ -107,13 +132,15 @@ function evaluateLogic(
             if (completed.has(code)) return { isLocked: false, missing: [] };
             return { isLocked: true, missing: [code] };
         }
-        // If it's a real course code in our curriculum
-        if (allCodes.has(code)) {
-            if (completed.has(code)) return { isLocked: false, missing: [] };
-            return { isLocked: true, missing: [code] };
+        // If it's a real course code in our curriculum (allowing for the
+        // same code written with or without its leading zeros)
+        const planCode = matchCode(code, allCodes, rules.stripping?.target_length);
+        if (planCode) {
+            if (completed.has(planCode) || completed.has(code)) return { isLocked: false, missing: [] };
+            return { isLocked: true, missing: [planCode] };
         }
         // If not in curriculum, treat as external/satisfied (don't lock)
-        return { isLocked: false, missing: [] };
+        return { isLocked: false, missing: [], external: true };
     }
 
     return { isLocked: false, missing: [] };
@@ -127,7 +154,7 @@ export function checkPrerequisites(
     logicRules?: PrerequisiteLogicRules
 ): PrereqResult {
     const rules: PrerequisiteLogicRules = logicRules || {
-        code_regex: String.raw`\b\d{6,10}\b`,
+        code_regex: String.raw`\b\d{4,10}\b`,
         separators: { and: ["AND", "&"], or: ["OR"] }
     };
 
@@ -140,23 +167,22 @@ export function checkPrerequisites(
     // const approvalResult = checkDepartmentApproval(prereqStr);
     // if (approvalResult) return approvalResult;
 
+    // A credit-hour rule locks on its own, but the course list is still
+    // evaluated so the card can show which prerequisite courses are missing.
     const hoursResult = checkCreditHours(prereqStr, completedCredits);
-    if (hoursResult) return hoursResult;
 
     const placementResult = checkPlacement(prereqStr, completedCourses);
     if (placementResult && placementResult.isLocked) return placementResult;
 
     // Clean credit hour rules from string to focus on course codes
-    const hourPattern = /(?:>=\s*\d+)|(?:\d+\s*(?:HRS|HOURS?|CH|CREDITS?))/gi;
+    const hourPattern = /(?:>=?\s*\d+)|(?:\d+\s*(?:CR\.?\s*HRS?\.?|HRS?\b|HOURS?|CHS?\b|CREDITS?))/gi;
     const includePattern = /(?:\d+\s*INCLUDING[^)]*)/gi;
     const logicOnlyStr = prereqStr.replaceAll(hourPattern, '').replaceAll(includePattern, '').trim();
 
     const codeRegex = new RegExp(rules.code_regex);
     if (!codeRegex.exec(logicOnlyStr)) {
-        // No codes found in logic string, but logicOnlyStr might still have text like "DEPT APPROVAL"
-        // which was already handled by checkDepartmentApproval.
-        // If we reach here and there are no codes, it might be a malformed string or a non-course rule.
-        return { isLocked: false, missing: [] };
+        // No course codes: only the credit-hour rule (if any) applies.
+        return hoursResult ?? { isLocked: false, missing: [] };
     }
 
     // CRITICAL: Ensure allCourseCodes is not empty if we want strict checking
@@ -165,6 +191,7 @@ export function checkPrerequisites(
     }
 
     const result = evaluateLogic(logicOnlyStr, completedCourses, rules, allCourseCodes);
+    if (hoursResult) return { ...hoursResult, missing: result.missing };
     return { isLocked: result.isLocked, missing: result.missing };
 }
 

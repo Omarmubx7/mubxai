@@ -1,10 +1,13 @@
 import { NextResponse, NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/admin-auth";
+import { featureOff } from "@/lib/features-server";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: NextRequest) {
+    const featureGate = await featureOff("gamification");
+    if (featureGate) return featureGate;
     const adminCheck = await requireAdmin(_request);
     if (adminCheck) return adminCheck;
 

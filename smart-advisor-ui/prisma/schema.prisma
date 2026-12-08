@@ -361,6 +361,34 @@ model AIUsageLog {
   @@map("ai_usage_logs")
 }
 
+/// First-party usage analytics (page views, feature use, engaged time).
+/// No IP is stored: visitor_id is a random first-party cookie value.
+/// user_id is a plain number (no foreign key) so this table never blocks or
+/// cascades into user data.
+model AnalyticsEvent {
+  id            BigInt   @id @default(autoincrement())
+  created_at    DateTime @default(now())
+  visitor_id    String
+  session_id    String
+  user_id       Int?
+  event         String
+  name          String
+  path          String?
+  referrer_host String?
+  utm_source    String?
+  country       String?
+  device        String?
+  os            String?
+  browser       String?
+  engaged_ms    Int?
+
+  @@index([created_at(sort: Desc)])
+  @@index([event, name, created_at])
+  @@index([visitor_id])
+  @@index([session_id])
+  @@map("analytics_events")
+}
+
 model Resource {
   id           Int       @id @default(autoincrement())
   course_code  String
@@ -404,4 +432,45 @@ model SiteSetting {
   updated_at DateTime @default(now()) @updatedAt
 
   @@map("site_settings")
+}
+
+/// Admin-editable site content (curriculum, pages, ...). One row per item:
+/// the version the public site shows right now.
+model ContentDoc {
+  key        String   @id
+  value      Json
+  version    Int
+  updated_at DateTime @default(now())
+  updated_by String?
+
+  @@map("content_docs")
+}
+
+/// Every version ever published, append-only: the app never updates or
+/// deletes these rows, so any earlier version can be restored.
+model ContentRevision {
+  id         BigInt   @id @default(autoincrement())
+  key        String
+  version    Int
+  value      Json
+  /// "original" (copied from the bundled files), "publish" or "restore".
+  action     String
+  note       String?
+  created_by String?
+  created_at DateTime @default(now())
+
+  @@unique([key, version])
+  @@index([key, created_at(sort: Desc)])
+  @@map("content_revisions")
+}
+
+/// Unpublished edits saved by an admin, so work isn't lost before Publish.
+model ContentDraft {
+  key          String   @id
+  value        Json
+  base_version Int
+  updated_at   DateTime @default(now())
+  updated_by   String?
+
+  @@map("content_drafts")
 }

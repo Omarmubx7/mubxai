@@ -5,14 +5,18 @@ import { prisma } from "@/lib/prisma";
 import { createAdminLog } from "@/lib/database";
 import { resolveAuthenticatedUser } from "@/lib/resolve-user";
 import { createSemesterNoteSchema, updateSemesterNoteSchema } from "@/lib/schemas/api";
-import { validationErrorResponse } from "@/lib/validation";
+import { parseId, validationErrorResponse } from "@/lib/validation";
+import { featureOff } from "@/lib/features-server";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+    const featureGate = await featureOff("notes");
+    if (featureGate) return featureGate;
     const session = await getSession();
     if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const { id } = await params;
-    const semesterId = Number.parseInt(id, 10);
+    const semesterId = parseId(id);
+    if (semesterId === null) return NextResponse.json({ error: "Invalid semester ID" }, { status: 400 });
 
     const user = await resolveAuthenticatedUser(session);
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
@@ -34,11 +38,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+    const featureGate = await featureOff("notes");
+    if (featureGate) return featureGate;
     const session = await getSession();
     if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const { id } = await params;
-    const semesterId = Number.parseInt(id, 10);
+    const semesterId = parseId(id);
+    if (semesterId === null) return NextResponse.json({ error: "Invalid semester ID" }, { status: 400 });
 
     const user = await resolveAuthenticatedUser(session);
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
@@ -80,6 +87,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 }
 
 export async function PATCH(req: NextRequest) {
+    const featureGate = await featureOff("notes");
+    if (featureGate) return featureGate;
     const session = await getSession();
     if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -90,6 +99,8 @@ export async function PATCH(req: NextRequest) {
             return validationErrorResponse(validation.error.issues);
         }
         const { id, title, notes, content } = validation.data;
+        const noteId = parseId(String(id));
+        if (noteId === null) return NextResponse.json({ error: "Invalid note ID" }, { status: 400 });
 
         // Verify ownership: check that the note's semester belongs to the authenticated user
         const user = await resolveAuthenticatedUser(session);
@@ -97,7 +108,7 @@ export async function PATCH(req: NextRequest) {
         if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
         const note = await prisma.semesterNote.findUnique({
-            where: { id: Number(id) },
+            where: { id: noteId },
             include: { semester: true }
         });
 
@@ -106,7 +117,7 @@ export async function PATCH(req: NextRequest) {
         }
 
         const updated = await prisma.semesterNote.update({
-            where: { id: Number(id) },
+            where: { id: noteId },
             data: {
                 title: title ?? undefined,
                 notes: notes ?? undefined,
@@ -122,6 +133,8 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+    const featureGate = await featureOff("notes");
+    if (featureGate) return featureGate;
     const session = await getSession();
     if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -129,7 +142,8 @@ export async function DELETE(req: NextRequest) {
         const { searchParams } = new URL(req.url);
         const id = searchParams.get("id");
 
-        if (!id) return NextResponse.json({ error: "Missing ID" }, { status: 400 });
+        const noteId = parseId(id);
+        if (noteId === null) return NextResponse.json({ error: "Invalid note ID" }, { status: 400 });
 
         // Verify ownership before deletion
         const user = await resolveAuthenticatedUser(session);
@@ -137,7 +151,7 @@ export async function DELETE(req: NextRequest) {
         if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
         const note = await prisma.semesterNote.findUnique({
-            where: { id: Number(id) },
+            where: { id: noteId },
             include: { semester: true }
         });
 
@@ -146,7 +160,7 @@ export async function DELETE(req: NextRequest) {
         }
 
         await prisma.semesterNote.delete({
-            where: { id: Number(id) }
+            where: { id: noteId }
         });
         return jsonResponse({ success: true });
     } catch (e) {

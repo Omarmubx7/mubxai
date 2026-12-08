@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, Lock, User, AlertCircle } from "lucide-react";
+import { safeRelativePath } from "@/lib/safe-redirect";
 import { signIn } from "./session-stub";
 import Image from "next/image";
 
@@ -14,7 +15,7 @@ import Image from "next/image";
 function getCallbackUrl(): string {
     if (typeof window === "undefined") return "/";
     const cb = new URLSearchParams(window.location.search).get("callbackUrl");
-    return cb && cb.startsWith("/") && !cb.startsWith("//") ? cb : "/";
+    return safeRelativePath(cb);
 }
 
 /**

@@ -18,16 +18,29 @@ export async function DELETE(
     }
 
     try {
-        const resource = await prisma.resource.findUnique({
-            where: { id: resourceId },
-            select: { id: true, title: true },
-        });
+        const resource = await prisma.resource.findUnique({ where: { id: resourceId } });
 
         if (!resource) {
             return NextResponse.json({ error: 'Resource not found' }, { status: 404 });
         }
 
-        await prisma.resource.delete({ where: { id: resourceId } });
+        // Keep a full copy of the row in the audit log first, so a mistaken
+        // delete can be restored by hand. The uploaded file (R2 object at
+        // file_path) is NOT deleted.
+        // Backup and delete together: if the backup can't be written, nothing
+        // is deleted.
+        await prisma.$transaction([
+            prisma.adminLog.create({
+                data: {
+                    type: 'resource_deleted',
+                    message: `Admin deleted resource #${resource.id}: ${resource.title}`,
+                    details: JSON.parse(JSON.stringify(resource, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))),
+                    event_kind: 'resource_delete',
+                    target_id: String(resource.id),
+                },
+            }),
+            prisma.resource.delete({ where: { id: resourceId } }),
+        ]);
 
         return NextResponse.json({ ok: true, deleted: resource.title });
     } catch {

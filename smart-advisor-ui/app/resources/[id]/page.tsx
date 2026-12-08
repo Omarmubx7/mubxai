@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink, Upload, FileText, Video, Link2, Image as ImageIcon, Folder, HelpCircle } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { getSiteSettings } from "@/lib/settings-server";
+import { isResourcePubliclyVisible, publicUploaderName, safeExternalUrl } from "@/lib/resource-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +24,7 @@ async function getResource(id: string) {
     if (isNaN(resourceId)) return null;
 
     try {
-        return await prisma.resource.findUnique({
+        const resource = await prisma.resource.findUnique({
             where: { id: resourceId },
             select: {
                 id: true,
@@ -37,6 +39,11 @@ async function getResource(id: string) {
                 created_at: true,
             },
         });
+        if (!resource) return null;
+        // Moderated (hidden or reported) resources must not stay reachable by id.
+        const settings = await getSiteSettings();
+        if (!isResourcePubliclyVisible(resource, settings.resources)) return null;
+        return { ...resource, uploaded_by: publicUploaderName(resource.uploaded_by) };
     } catch {
         return null;
     }
@@ -139,7 +146,7 @@ export default async function ResourcePage({ params }: { params: Promise<{ id: s
                     </div>
 
                     <a
-                        href={resource.url}
+                        href={safeExternalUrl(resource.url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="mt-6 w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-[#dc4835] text-white text-sm font-bold hover:bg-[#c43a2a] focus:outline-none focus:ring-2 focus:ring-[#dc4835]/30 focus:ring-offset-2 transition-all duration-200 active:scale-[0.98] shadow-sm"

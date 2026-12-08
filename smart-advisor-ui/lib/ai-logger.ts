@@ -1,5 +1,6 @@
 import { prisma } from './prisma';
 import { createAdminLog } from './database';
+import { getAiUsageWindow, COUNTED_STATUSES, AI_ENDPOINTS } from './ai-usage-limit';
 
 interface AIUsageLogData {
   userId?: number | null;
@@ -44,8 +45,6 @@ export interface AIUsageStatsSummary {
   }>;
   userUsage: AIUsageUserSummary[];
 }
-
-const DEFAULT_DAILY_AI_LIMIT = 2;
 
 /**
  * Log AI usage to the database
@@ -111,8 +110,10 @@ export async function getAIUsageStats(days: number = 7): Promise<AIUsageStatsSum
 
   try {
     const cutoffDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    // Same window and limit the AI routes enforce: the Amman day (or the
+    // admin's last reset), the admin's per-button limit, counted statuses only.
+    const { start: todayStart, limit: perButtonLimit } = await getAiUsageWindow();
+    const dailyLimit = perButtonLimit * AI_ENDPOINTS.length;
 
     const [
       totalCalls,
@@ -166,7 +167,7 @@ export async function getAIUsageStats(days: number = 7): Promise<AIUsageStatsSum
         include: { user: { select: { student_id: true, email: true } } },
       }),
       prisma.aIUsageLog.findMany({
-        where: { created_at: { gte: todayStart } },
+        where: { created_at: { gte: todayStart }, status: { in: COUNTED_STATUSES } },
         select: { user_id: true, user: { select: { student_id: true, email: true } } },
       }),
     ]);
@@ -186,8 +187,8 @@ export async function getAIUsageStats(days: number = 7): Promise<AIUsageStatsSum
         studentId: log.user?.student_id ?? null,
         email: log.user?.email ?? null,
         usedToday: 1,
-        remainingToday: DEFAULT_DAILY_AI_LIMIT - 1,
-        limit: DEFAULT_DAILY_AI_LIMIT,
+        remainingToday: Math.max(dailyLimit - 1, 0),
+        limit: dailyLimit,
       });
     }
 

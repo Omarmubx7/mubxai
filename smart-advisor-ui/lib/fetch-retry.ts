@@ -22,8 +22,12 @@ export async function fetchWithRetry(
     url: string,
     options: FetchRetryOptions = {}
 ): Promise<Response> {
+    // POST/PATCH aren't safe to repeat (the first try may have been stored
+    // even if the reply was lost), so they only retry when the caller asks.
+    const method = (options.method ?? "GET").toUpperCase();
+    const defaultRetries = method === "POST" || method === "PATCH" ? 0 : 3;
     const {
-        retries = 3,
+        retries = defaultRetries,
         retryDelay = 1000,
         retryOn = [408, 429, 500, 502, 503, 504],
         retryCondition,

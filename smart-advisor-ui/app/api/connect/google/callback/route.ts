@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session-server";
-import { saveIntegrationToken, initDB } from "@/lib/database";
+import { saveIntegrationToken, initDB, createAdminLog } from "@/lib/database";
 import { getBaseUrl, requireEnv } from "@/lib/env";
 import { decodeBase64UrlText } from "@/lib/base64url";
 
@@ -144,7 +144,7 @@ export async function GET(req: NextRequest) {
 
         const profile = await fetchGoogleProfile(tokens.access_token!);
 
-        console.log("[Google OAuth] Saving token for user:", studentId, "email:", profile.email);
+        console.log("[Google OAuth] Saving token for user:", studentId);
 
         await saveIntegrationToken({
             studentId,
@@ -158,6 +158,12 @@ export async function GET(req: NextRequest) {
         });
 
         console.log("[Google OAuth] Token saved successfully for user:", studentId);
+        createAdminLog({
+            type: "calendar_connect",
+            message: `User ${studentId} connected Google Calendar`,
+            event_kind: "calendar_connect",
+            target_id: String(studentId),
+        }).catch(() => {});
 
         const redirectUrl = new URL(returnTo, req.url);
         redirectUrl.searchParams.set("connected", "google");

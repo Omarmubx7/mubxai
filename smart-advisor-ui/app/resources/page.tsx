@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import DirectoryClient from "@/components/resources/DirectoryClient";
-import curriculum from "@/public/data/curriculum.json";
+import { getContent } from "@/lib/content-server";
+
+// Rendered on request so admin course edits show without a redeploy
+// (the curriculum is read from the content store, cached ~15 s).
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
     title: "HTU Student Resources & Course Materials",
@@ -53,7 +57,7 @@ async function getMajorGroups(): Promise<{
     courseToMajorLabels: Record<string, string[]>;
 }> {
     try {
-        const data = curriculum as any;
+        const data = await getContent<any>("curriculum.legacy");
 
         const processList = (list: Array<{ code?: string; name?: string; ch?: number }>, map: Map<string, Course>) => {
             if (!list) return;

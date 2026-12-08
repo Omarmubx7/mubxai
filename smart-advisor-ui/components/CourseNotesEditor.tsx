@@ -222,7 +222,7 @@ export default function CourseNotesEditor({
   const saveStatus = renderSaveStatus();
 
   return (
-    <div className="relative flex flex-col min-h-screen bg-[#edf1f6] overflow-x-hidden">
+    <div data-clarity-mask="true" className="relative flex flex-col min-h-screen bg-[#edf1f6] overflow-x-hidden">
       <style jsx global>{`
         .tiptap p.is-editor-empty:first-child::before {
           content: attr(data-placeholder);
@@ -348,7 +348,7 @@ export default function CourseNotesEditor({
       `}</style>
 
       {/* Header Sticky Bar */}
-      <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-2xl border-b border-[#dde3ec] py-4 px-6">
+      <header className="sticky top-[var(--announce-h,0px)] z-40 bg-white/80 backdrop-blur-2xl border-b border-[#dde3ec] py-4 px-6">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <div className="flex flex-col">
             <h1 className="text-sm sm:text-lg font-black tracking-tight text-[#222d32] italic truncate max-w-45 sm:max-w-md">

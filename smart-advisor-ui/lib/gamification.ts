@@ -54,8 +54,10 @@ export async function evaluateAchievements(userId: number, newMinutes: number = 
     await processActiveQuests(userId, newMinutes);
 
     // Check level ups based on XP (Spec: level = floor(xp / 500) + 1)
+    // Re-read XP: quest rewards above were added after `profile` was loaded.
+    const fresh = await prisma.gamificationProfile.findUnique({ where: { user_id: userId }, select: { xp: true } });
     const currentLevel = profile.level || 1;
-    const calculatedLevel = Math.floor((profile.xp || 0) / 500) + 1;
+    const calculatedLevel = Math.floor((fresh?.xp ?? profile.xp ?? 0) / 500) + 1;
 
     if (calculatedLevel !== currentLevel) {
         await prisma.gamificationProfile.update({
@@ -112,14 +114,16 @@ async function processActiveQuests(userId: number, newMinutes: number) {
             const newProgress = Math.min(currentValue + newMinutes, quest.target_value);
 
             if (newProgress >= quest.target_value) {
-                // Completed Quest!
-                await prisma.quest.update({
-                    where: { id: quest.id },
+                // Completed Quest! Guarded: only the request that moves it out
+                // of "active" pays the bonus (parallel sessions can't both).
+                const done = await prisma.quest.updateMany({
+                    where: { id: quest.id, status: "active" },
                     data: { current_value: quest.target_value, status: "completed" }
                 });
+                if (done.count === 0) continue;
 
                 // Grant reward XP
-                await prisma.gamificationProfile.update({
+                await prisma.gamificationProfile.updateMany({
                     where: { user_id: userId },
                     data: { xp: { increment: 50 } } // standard quest finish
                 });

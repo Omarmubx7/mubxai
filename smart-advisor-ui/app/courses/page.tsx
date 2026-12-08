@@ -2,12 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import ContentPage from "@/components/ContentPage";
 import { getAllMajorCurricula } from "@/lib/curriculum";
-import { MAJOR_LIST, majorSlug } from "@/lib/majors";
+import { majorSlug, visibleMajors } from "@/lib/majors";
+import { getMajors } from "@/lib/content-server";
 import { breadcrumbSchema, SITE_URL } from "@/lib/seo";
 import type { Course } from "@/types";
 
 const PAGE_PATH = "/courses";
 const PAGE_URL = `${SITE_URL}${PAGE_PATH}`;
+
+// Rendered on request so admin course edits show without a redeploy
+// (the curriculum is read from the content store, cached ~15 s).
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
     title: "HTU Course Catalog — All Majors & Credit Hours",
@@ -64,6 +69,7 @@ function CourseTable({ courses, caption }: { courses: Course[]; caption: string 
 }
 
 export default async function CoursesPage() {
+    const majorList = visibleMajors(await getMajors());
     const curricula = await getAllMajorCurricula();
     const byKey = new Map(curricula.map((entry) => [entry.major.key, entry]));
     const totalCourses = curricula.reduce(
@@ -76,7 +82,7 @@ export default async function CoursesPage() {
         <ContentPage
             eyebrow="Curriculum"
             title="HTU Course Catalog"
-            lede={`Every course MUBXAI tracks across the ${MAJOR_LIST.length} supported Al Hussein Technical University majors — ${totalCourses} major-specific course entries with codes, credit hours, levels and prerequisites.`}
+            lede={`Every course MUBXAI tracks across the ${majorList.length} supported Al Hussein Technical University majors — ${totalCourses} major-specific course entries with codes, credit hours, levels and prerequisites.`}
             width="wide"
         >
             <script
@@ -104,7 +110,7 @@ export default async function CoursesPage() {
                     requirements and electives are specific to each major.
                 </p>
                 <div className="flex flex-wrap gap-2">
-                    {MAJOR_LIST.map((major) => (
+                    {majorList.map((major) => (
                         <Link
                             key={major.key}
                             href={`/majors/${majorSlug(major.key)}`}
@@ -154,7 +160,7 @@ export default async function CoursesPage() {
                 <h2 id="major-courses" className="text-2xl font-black tracking-tight text-[#222d32]">
                     Courses by major
                 </h2>
-                {MAJOR_LIST.map((major) => {
+                {majorList.map((major) => {
                     const entry = byKey.get(major.key);
                     if (!entry) return null;
                     return (

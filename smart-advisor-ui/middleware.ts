@@ -43,11 +43,11 @@ export function middleware(request: NextRequest) {
 
     const cspHeader = `
         default-src 'self';
-        script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://www.googletagmanager.com https://accounts.google.com https://assets.calendly.com;
+        script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://www.googletagmanager.com https://accounts.google.com https://assets.calendly.com https://www.clarity.ms https://*.clarity.ms;
         style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://assets.calendly.com;
         font-src 'self' data: https://fonts.gstatic.com https://r2cdn.perplexity.ai;
         img-src 'self' data: blob: https:;
-        connect-src 'self' https://*.r2.cloudflarestorage.com https://geoip.cactusglobal.io https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com wss://ws-us3.pusher.com wss://ws-eu.pusher.com https://api-us3.pusher.com https://api-eu.pusher.com https://sockjs-us3.pusher.com https://sockjs-eu.pusher.com;
+        connect-src 'self' https://*.clarity.ms https://*.r2.cloudflarestorage.com https://geoip.cactusglobal.io https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com wss://ws-us3.pusher.com wss://ws-eu.pusher.com https://api-us3.pusher.com https://api-eu.pusher.com https://sockjs-us3.pusher.com https://sockjs-eu.pusher.com;
         frame-src 'self' https://www.youtube.com https://accounts.google.com https://calendly.com;
         object-src 'none';
         base-uri 'self';

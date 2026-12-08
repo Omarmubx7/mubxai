@@ -3,14 +3,13 @@
  */
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import legacyCurriculum from "@/public/data/curriculum.json";
-import curriculum2008 from "@/public/data/curriculum-2008.json";
-import legacyRules from "@/public/data/curriculum_rules.json";
+import { getContent, getPlan2008Majors } from "@/lib/content-server";
 import {
     activePlan,
     convertLegacyProgress,
     has2008Plan,
     PLAN_2008_SUFFIX,
+    type Cohort,
     type CompletedEntry,
     type ConversionResult,
     type PlanId,
@@ -24,19 +23,19 @@ export interface Plan2008Major {
     [list: string]: unknown;
 }
 
-const plan2008 = curriculum2008 as unknown as { majors: Record<string, Plan2008Major> };
-const legacy = legacyCurriculum as unknown as {
+type LegacyPlan = {
     majors: Record<string, Record<string, unknown>>;
     shared: Record<string, CourseLike[]>;
 };
 
-/** The whole curriculum file for a plan (same top-level shape for both). */
-export function getPlanCurriculum(plan: PlanId): Record<string, unknown> {
-    return (plan === "2008" ? curriculum2008 : legacyCurriculum) as unknown as Record<string, unknown>;
+/** The whole published curriculum of a plan (same top-level shape for both). */
+export async function getPlanCurriculum(plan: PlanId): Promise<Record<string, unknown>> {
+    return getContent<Record<string, unknown>>(plan === "2008" ? "curriculum.2008" : "curriculum.legacy");
 }
 
-export function get2008Major(major: string): Plan2008Major | null {
-    return plan2008.majors[major] ?? null;
+export async function get2008Major(major: string): Promise<Plan2008Major | null> {
+    const plan = await getContent<{ majors: Record<string, Plan2008Major> }>("curriculum.2008");
+    return plan.majors?.[major] ?? null;
 }
 
 function collectNames(lists: unknown[]): Map<string, string> {
@@ -51,11 +50,12 @@ function collectNames(lists: unknown[]): Map<string, string> {
 }
 
 /** Total credit hours of the degree the student is on. */
-export function totalCreditsFor(major: string | null | undefined, cohort: string | null | undefined): number {
-    if (major && activePlan(major, cohort) === "2008") {
-        const m = get2008Major(major);
+export async function totalCreditsFor(major: string | null | undefined, cohort: string | null | undefined): Promise<number> {
+    if (major && activePlan(major, cohort, await getPlan2008Majors()) === "2008") {
+        const m = await get2008Major(major);
         if (m) return m.total_credits;
     }
+    const legacyRules = await getContent("curriculum.rules");
     const types = (legacyRules as unknown as { degree_types: Record<string, { major_keys: string[]; total_credits: number }> }).degree_types;
     for (const t of Object.values(types)) {
         if (t.major_keys.includes(major || "")) return t.total_credits;
@@ -85,9 +85,10 @@ export async function ensure2008Progress(
     major: string,
     db: Prisma.TransactionClient = prisma
 ): Promise<ConversionResult | null> {
-    if (!has2008Plan(major)) return null;
-    const plan = get2008Major(major);
+    if (!has2008Plan(major, await getPlan2008Majors())) return null;
+    const plan = await get2008Major(major);
     if (!plan) return null;
+    const legacy = await getContent<LegacyPlan>("curriculum.legacy");
 
     const key = `${major}${PLAN_2008_SUFFIX}`;
     const existing = await db.studentProgress.findFirst({ where: { user_id: userId, major: key } });
@@ -105,20 +106,62 @@ export async function ensure2008Progress(
         legacyNames
     );
 
-    try {
-        await db.studentProgress.create({
-            data: {
-                student_id: legacyRow?.student_id ?? studentId,
-                major: key,
-                completed: JSON.stringify(result.completed),
-                updated_at: BigInt(Math.floor(Date.now() / 1000)),
-                user: { connect: { id: userId } },
-            },
+    // ON CONFLICT DO NOTHING: if another request created the row first, this
+    // writes nothing. (Catching a P2002 instead would leave the surrounding
+    // Postgres transaction aborted, so the cohort switch would fail.)
+    const created = await db.studentProgress.createMany({
+        data: [{
+            student_id: legacyRow?.student_id ?? studentId,
+            major: key,
+            completed: JSON.stringify(result.completed),
+            updated_at: BigInt(Math.floor(Date.now() / 1000)),
+            user_id: userId,
+        }],
+        skipDuplicates: true,
+    });
+    return created.count > 0 ? result : null;
+}
+
+export type CohortWriteResult =
+    | { status: "saved"; conversion: ConversionResult | null }
+    | { status: "unchanged"; conversion: null }
+    | { status: "locked"; current: string };
+
+/**
+ * Save a student's study plan. A student may choose only once: the update
+ * matches rows whose cohort is still NULL, so two requests racing with
+ * different answers can't both win. With `byAdmin`, any value (including
+ * NULL, to ask the student again) is written.
+ *
+ * Moving to "2008" creates the 2008 progress row the first time; the legacy
+ * row is never changed, so switching back loses nothing.
+ */
+export async function writeCohort(
+    tx: Prisma.TransactionClient,
+    profile: { user_id: number; student_id: string; major: string; cohort: string | null },
+    cohort: Cohort | null,
+    opts: { byAdmin?: boolean } = {}
+): Promise<CohortWriteResult> {
+    if (profile.cohort === cohort) return { status: "unchanged", conversion: null };
+
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    if (opts.byAdmin) {
+        await tx.studentProfile.update({ where: { user_id: profile.user_id }, data: { cohort, updated_at: now } });
+    } else {
+        if (profile.cohort !== null || cohort === null) return { status: "locked", current: profile.cohort ?? "" };
+        const res = await tx.studentProfile.updateMany({
+            where: { user_id: profile.user_id, cohort: null },
+            data: { cohort, updated_at: now },
         });
-    } catch (e) {
-        // Another request created it first (unique key): nothing to do.
-        if ((e as { code?: string })?.code === "P2002") return null;
-        throw e;
+        if (res.count === 0) {
+            const fresh = await tx.studentProfile.findUnique({ where: { user_id: profile.user_id }, select: { cohort: true } });
+            if (fresh?.cohort === cohort) return { status: "unchanged", conversion: null };
+            return { status: "locked", current: fresh?.cohort ?? "" };
+        }
     }
-    return result;
+
+    const conversion = cohort === "2008"
+        ? await ensure2008Progress(profile.user_id, profile.student_id, profile.major, tx)
+        : null;
+    return { status: "saved", conversion };
 }

@@ -6,15 +6,18 @@ import { createAdminLog } from "@/lib/database";
 import { activePlan } from "@/lib/study-plan";
 import { cohortSchema } from "@/lib/schemas/api";
 import { validationErrorResponse } from "@/lib/validation";
-import { ensure2008Progress } from "@/lib/study-plan-server";
+import { writeCohort } from "@/lib/study-plan-server";
+import { getPlan2008Majors } from "@/lib/content-server";
 
 /**
  * POST { cohort: "legacy" | "2008" }
  *
- * Saves the student's study plan generation. The first time a student moves
- * to "2008", their completed courses are converted into a separate 2008
- * progress record; the 07-and-earlier record is never changed, so switching
- * back restores it exactly.
+ * Saves the student's study plan generation. A student chooses ONCE: after
+ * that the choice is locked and only an admin can change it (409 here).
+ * Sending the same value again is harmless.
+ *
+ * Choosing "2008" converts the completed courses into a separate 2008
+ * progress record; the 07-and-earlier record is never changed.
  */
 export async function POST(req: NextRequest) {
     const session = await getSession();
@@ -40,17 +43,18 @@ export async function POST(req: NextRequest) {
         }
 
         // Saving the choice and creating the 2008 progress record succeed or fail together.
-        const conversion = await prisma.$transaction(async (tx) => {
-            if (profile.cohort !== cohort) {
-                await tx.studentProfile.update({
-                    where: { user_id: user.id },
-                    data: { cohort, updated_at: BigInt(Math.floor(Date.now() / 1000)) },
-                });
-            }
-            return cohort === "2008"
-                ? ensure2008Progress(user.id, profile.student_id, profile.major, tx)
-                : null;
-        });
+        const result = await prisma.$transaction((tx) => writeCohort(tx, profile, cohort));
+
+        if (result.status === "locked") {
+            return NextResponse.json(
+                { error: "Your study plan is locked. Ask an admin to change it.", locked: true, cohort: result.current },
+                { status: 409 }
+            );
+        }
+        if (result.status === "unchanged") {
+            return NextResponse.json({ cohort, plan: activePlan(profile.major, cohort, await getPlan2008Majors()), conversion: null });
+        }
+        const conversion = result.conversion;
 
         createAdminLog({
             type: "cohort_change",
@@ -69,7 +73,7 @@ export async function POST(req: NextRequest) {
 
         return NextResponse.json({
             cohort,
-            plan: activePlan(profile.major, cohort),
+            plan: activePlan(profile.major, cohort, await getPlan2008Majors()),
             conversion: conversion
                 ? { carried: conversion.completed.length, notCarried: conversion.notCarried }
                 : null,

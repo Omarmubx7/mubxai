@@ -10,6 +10,10 @@ import { fetchWithRetry } from "@/lib/fetch-retry";
 import { safeStorage } from "@/lib/safe-storage";
 import { COHORT_STORAGE_KEY, curriculumFilesFor } from "@/lib/study-plan";
 import { useToast } from "./ui/Toast";
+import { trackFeature } from "@/lib/analytics";
+import { useCalendar } from "@/components/SiteDataProvider";
+import { formatDay, guessSemesterDates, type CalendarDoc } from "@/lib/academic-calendar";
+import { ammanDayKey } from "@/lib/amman-day";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -71,12 +75,22 @@ function extractCurriculumCourses(curriculum: {
     return Array.from(map.values());
 }
 
-function getPresetDates(type: SemType): { start: string; end: string; year: number } {
-    const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Amman" }));
-    const y = now.getFullYear();
-    if (type === "Fall")   return { start: `${y}-10-01`, end: `${y + 1}-02-28`, year: y };
-    if (type === "Spring") return { start: `${y}-03-01`, end: `${y}-06-30`,    year: y };
-    return                        { start: `${y}-07-01`, end: `${y}-09-30`,    year: y };
+/**
+ * Dates to pre-fill: the admin's academic calendar if it has this semester
+ * (the one running now or the next one of that type), else a rough guess.
+ */
+function getPresetDates(type: SemType, calendar: CalendarDoc): { start: string; end: string; year: number; official: boolean } {
+    const today = ammanDayKey(new Date());
+    const official = calendar.semesters
+        .filter((s) => s.type === type && s.end >= today)
+        .sort((a, b) => a.start.localeCompare(b.start))[0];
+    if (official) return { start: official.start, end: official.end, year: official.year, official: true };
+    return { ...guessPresetDates(type), official: false };
+}
+
+function guessPresetDates(type: SemType): { start: string; end: string; year: number } {
+    const year = Number(ammanDayKey(new Date()).slice(0, 4));
+    return { ...guessSemesterDates(type, year), year };
 }
 
 // ─── Step indicator ───────────────────────────────────────────────────────────
@@ -118,6 +132,8 @@ export default function SemesterSetupWizard({ onClose, onComplete }: Readonly<Se
 
     // Step 1
     const [semType, setSemType] = useState<SemType | null>(null);
+    const calendar = useCalendar();
+    const [presetOfficial, setPresetOfficial] = useState(false);
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
     const [semYear, setSemYear] = useState(new Date().getFullYear());
@@ -158,7 +174,8 @@ export default function SemesterSetupWizard({ onClose, onComplete }: Readonly<Se
 
     const pickSemType = (t: SemType) => {
         setSemType(t);
-        const preset = getPresetDates(t);
+        const preset = getPresetDates(t, calendar);
+        setPresetOfficial(preset.official);
         setStartDate(preset.start);
         setEndDate(preset.end);
         setSemYear(preset.year);
@@ -272,6 +289,7 @@ export default function SemesterSetupWizard({ onClose, onComplete }: Readonly<Se
 
             toast("Semester set up successfully! 🎉", "success");
             console.log(`[SemesterSetupWizard.handleFinish] Calling onComplete with sid=${sid}`);
+            trackFeature("semester_wizard_done");
             onComplete(sid);
         } catch {
             toast("Something went wrong. Please try again.", "error");
@@ -359,6 +377,11 @@ export default function SemesterSetupWizard({ onClose, onComplete }: Readonly<Se
                                 <input id="end-date" type="date" value={endDate} onChange={e => setEndDate(e.target.value)}
                                     className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-3 py-2.5 text-sm focus:border-[#dc4835] focus:outline-none transition-colors" />
                             </div>
+                            <p className="col-span-2 pl-1 text-[11px] text-[#5a6472]">
+                                {presetOfficial
+                                    ? `Dates from the academic calendar (${semType} ${semYear}: ${formatDay(startDate)} – ${formatDay(endDate)}). You can still change them.`
+                                    : "Estimated dates. Check them against the HTU academic calendar."}
+                            </p>
                         </motion.div>
                     )}
                 </div>

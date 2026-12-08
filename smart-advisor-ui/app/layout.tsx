@@ -2,11 +2,21 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
-import VisitorBeacon from "@/components/VisitorBeacon";
+import AnalyticsTracker from "@/components/AnalyticsTracker";
+import ClarityScript from "@/components/ClarityScript";
+import ConsentBanner from "@/components/ConsentBanner";
 import MobileNav from "@/components/MobileNav";
 import MobileHeader from "@/components/MobileHeader";
 import MaintenanceBanner from "@/components/MaintenanceBanner";
 import ThemeProvider from "@/components/ThemeProvider";
+import { SiteDataProvider } from "@/components/SiteDataProvider";
+import { getContent, getMajors, getPlan2008Majors } from "@/lib/content-server";
+import type { FooterDoc } from "@/lib/site-pages";
+import { activeAnnouncements, type AnnouncementsDoc, type CalendarDoc } from "@/lib/academic-calendar";
+import { ammanDayKey } from "@/lib/amman-day";
+import { connection } from "next/server";
+import AnnouncementBar from "@/components/AnnouncementBar";
+import type { FeaturesDoc } from "@/lib/features";
 import {
   SITE_URL,
   SITE_NAME,
@@ -108,11 +118,23 @@ const JSON_LD = JSON.stringify({
   "@graph": [organizationSchema, websiteSchema, softwareApplicationSchema],
 });
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Read admin-edited data on every request, so no page keeps a copy from
+  // build time (otherwise edits would need a redeploy). Cached ~15 s per worker.
+  await connection();
+  const [majors, plan2008Majors, footer, calendar, announcementsDoc, features] = await Promise.all([
+    getMajors(),
+    getPlan2008Majors(),
+    getContent<FooterDoc>("site.footer"),
+    getContent<CalendarDoc>("academic.calendar"),
+    getContent<AnnouncementsDoc>("site.announcements"),
+    getContent<FeaturesDoc>("site.features"),
+  ]);
+  const announcements = activeAnnouncements(announcementsDoc, ammanDayKey(new Date()));
   return (
     <html lang="en" className="light overflow-x-hidden" suppressHydrationWarning>
       <head>
@@ -124,18 +146,23 @@ export default function RootLayout({
       <body className={`${inter.variable} font-sans min-h-screen flex flex-col`} suppressHydrationWarning>
         <ThemeProvider>
           <Providers>
+          <SiteDataProvider value={{ majors, plan2008Majors, footer, calendar, announcements, features }}>
             {/* JSON-LD: one graph for the MUBX organization, the MUBXAI product and the site */}
             <script
               type="application/ld+json"
               dangerouslySetInnerHTML={{ __html: JSON_LD }}
             />
-            <VisitorBeacon />
+            <AnalyticsTracker />
+            <ClarityScript />
+            <ConsentBanner />
             <MaintenanceBanner />
+            <AnnouncementBar />
             <MobileHeader />
             <main className="flex-1 flex flex-col">
               {children}
             </main>
             <MobileNav />
+          </SiteDataProvider>
           </Providers>
         </ThemeProvider>
       </body>

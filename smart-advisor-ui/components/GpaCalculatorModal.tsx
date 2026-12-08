@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Calculator, X, Plus, Trash2, GraduationCap, TrendingUp, BookOpen } from "lucide-react";
 import { gradeToPoints } from "@/lib/grading";
+import { useTrackWhen } from "@/lib/analytics";
 
 interface GpaCalculatorModalProps {
     isOpen: boolean;
@@ -25,6 +26,7 @@ export default function GpaCalculatorModal({
     initialPreviousGpa,
     initialPreviousCredits
 }: Readonly<GpaCalculatorModalProps>) {
+    useTrackWhen("gpa_modal_open", isOpen);
     const [prevGpa, setPrevGpa] = useState<string>(initialPreviousGpa ? initialPreviousGpa.toString() : "");
     const [prevCredits, setPrevCredits] = useState<string>(initialPreviousCredits ? initialPreviousCredits.toString() : "");
     const [courses, setCourses] = useState<CourseRow[]>([
@@ -195,7 +197,7 @@ export default function GpaCalculatorModal({
                                             <input
                                                 type="text"
                                                 value={course.name} onChange={e => updateRow(course.id, "name", e.target.value)}
-                                                className="w-full bg-white/50 border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-hidden focus:border-[#dc4835] transition-colors"
+                                                className="w-full bg-white border border-[#dde3ec] rounded-lg px-3 py-2 text-sm text-[#222d32] focus:outline-hidden focus:border-[#dc4835] transition-colors"
                                                 placeholder="Course Name..."
                                             />
                                         </div>
@@ -203,7 +205,7 @@ export default function GpaCalculatorModal({
                                             <label className="sm:hidden block text-[10px] font-bold text-gray-500/40 uppercase mb-1 mt-2">Credits</label>
                                             <select
                                                 value={course.credits} onChange={e => updateRow(course.id, "credits", e.target.value)}
-                                                className="w-full bg-white/50 border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-hidden focus:border-[#dc4835] transition-colors"
+                                                className="w-full bg-white border border-[#dde3ec] rounded-lg px-3 py-2 text-sm text-[#222d32] focus:outline-hidden focus:border-[#dc4835] transition-colors"
                                             >
                                                 <option value="" disabled>Select CH...</option>
                                                 {[1, 2, 3, 4, 5, 6].map(num => (
@@ -215,7 +217,7 @@ export default function GpaCalculatorModal({
                                             <label className="sm:hidden block text-[10px] font-bold text-gray-500/40 uppercase mb-1 mt-2">Grade</label>
                                             <select
                                                 value={course.grade} onChange={e => updateRow(course.id, "grade", e.target.value)}
-                                                className="w-full bg-white/50 border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-hidden focus:border-[#dc4835] transition-colors"
+                                                className="w-full bg-white border border-[#dde3ec] rounded-lg px-3 py-2 text-sm text-[#222d32] focus:outline-hidden focus:border-[#dc4835] transition-colors"
                                             >
                                                 <option value="" disabled>Grade...</option>
                                                 <option value="D">D (4.0)</option>

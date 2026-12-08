@@ -2,11 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import ContentPage from "@/components/ContentPage";
 import { getAllMajorCurricula } from "@/lib/curriculum";
-import { MAJOR_LIST, majorSlug } from "@/lib/majors";
+import { majorSlug, visibleMajors } from "@/lib/majors";
+import { getMajors } from "@/lib/content-server";
 import { breadcrumbSchema, SITE_URL } from "@/lib/seo";
 
 const PAGE_PATH = "/majors";
 const PAGE_URL = `${SITE_URL}${PAGE_PATH}`;
+
+// Rendered on request so admin course edits show without a redeploy
+// (the curriculum is read from the content store, cached ~15 s).
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
     title: "HTU Majors & Degree Plans",
@@ -31,11 +36,12 @@ export const metadata: Metadata = {
 };
 
 export default async function MajorsPage() {
+    const majorList = visibleMajors(await getMajors());
     const curricula = await getAllMajorCurricula();
     const byKey = new Map(curricula.map((entry) => [entry.major.key, entry.major]));
 
-    const computing = MAJOR_LIST.filter((major) => major.school === "Computing");
-    const engineering = MAJOR_LIST.filter((major) => major.school === "Engineering");
+    const computing = majorList.filter((major) => major.school === "Computing");
+    const engineering = majorList.filter((major) => major.school === "Engineering");
 
     return (
         <ContentPage

@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { PlayCircle, CheckCircle2, X } from "lucide-react";
 import { fetchWithRetry } from "@/lib/fetch-retry";
 import { useToast } from "../ui/Toast";
+import { useTrackWhen } from "@/lib/analytics";
 
 interface CourseOption {
     id: number;
@@ -20,6 +21,7 @@ interface LogSessionModalProps {
 }
 
 export default function LogSessionModal({ isOpen, onClose, courses, onSuccess }: Readonly<LogSessionModalProps>) {
+    useTrackWhen("study_session_log_open", isOpen);
     const { toast } = useToast();
     const [selectedCourseId, setSelectedCourseId] = useState<string>("");
     const [duration, setDuration] = useState<number>(30);
@@ -46,7 +48,8 @@ export default function LogSessionModal({ isOpen, onClose, courses, onSuccess }:
                     type: sessionType,
                     notes: sessionNotes || null
                 }),
-                retries: 2
+                // No retries: a retried POST can log the session twice.
+                retries: 0
             });
 
             if (res.ok) {
@@ -105,7 +108,7 @@ export default function LogSessionModal({ isOpen, onClose, courses, onSuccess }:
                                 id="course"
                                 value={selectedCourseId}
                                 onChange={(e) => setSelectedCourseId(e.target.value)}
-                                className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-blue-500 transition-colors appearance-none text-[#222d32]"
+                                className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-[#dc4835] focus:ring-2 focus:ring-[#dc4835]/15 transition-colors appearance-none text-[#222d32]"
                             >
                                 <option value="" disabled className="bg-white text-[#5a6472]">Select a course...</option>
                                 {courses.map(c => (
@@ -129,7 +132,7 @@ export default function LogSessionModal({ isOpen, onClose, courses, onSuccess }:
                             <label htmlFor="sessionType" className="text-xs uppercase font-bold text-[#5a6472] tracking-widest pl-1">Activity Type</label>
                             <select
                                 id="sessionType" value={sessionType} onChange={e => setSessionType(e.target.value)}
-                                className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-blue-500 transition-colors appearance-none text-[#222d32]"
+                                className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:border-[#dc4835] focus:ring-2 focus:ring-[#dc4835]/15 transition-colors appearance-none text-[#222d32]"
                             >
                                 <option value="reading" className="bg-white text-[#222d32]">Reading / Lecturing</option>
                                 <option value="practice" className="bg-white text-[#222d32]">Practice / Homework</option>

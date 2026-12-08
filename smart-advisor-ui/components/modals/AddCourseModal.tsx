@@ -50,7 +50,7 @@ export default function AddCourseModal({ isOpen, onClose, semesterId, existingCo
                         if (!list) return;
                         list.forEach(c => {
                             if (c.code && c.name) {
-                                uniqueCourses.set(c.code, { code: c.code, name: c.name, credits: c.ch || 3 });
+                                uniqueCourses.set(c.code, { code: c.code, name: c.name, credits: c.ch ?? 3 }); // 0-CH courses (7102, 8100) stay 0
                             }
                         });
                     };
@@ -140,7 +140,8 @@ export default function AddCourseModal({ isOpen, onClose, semesterId, existingCo
                     semester_id: semesterId,
                     ...newCourse
                 }),
-                retries: 2
+                // No retries: a retried POST can add the course twice.
+                retries: 0
             });
             if (res.ok) {
                 setNewCourse({ code: "", name: "", credits: 3 });
@@ -249,7 +250,7 @@ export default function AddCourseModal({ isOpen, onClose, semesterId, existingCo
                                 <select
                                     id="new-credits"
                                     value={newCourse.credits} onChange={e => setNewCourse({ ...newCourse, credits: Number(e.target.value) })}
-                                    className="w-full mt-1 bg-white border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-hidden focus:border-blue-500 transition-colors appearance-none text-gray-900"
+                                    className="w-full mt-1 bg-white border border-[#dde3ec] rounded-xl px-4 py-3 text-sm focus:outline-hidden focus:border-[#dc4835] focus:ring-2 focus:ring-[#dc4835]/15 transition-colors appearance-none text-gray-900"
                                 >
                                     {[1, 2, 3, 4, 5, 6].map(num => (
                                         <option key={num} value={num} className="bg-white text-gray-900">{num} CH</option>

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createUser, getUserByEmail, linkAccount } from "@/lib/database";
 import { setSessionOnResponse } from "@/lib/session-server";
+import { safeRelativePath } from "@/lib/safe-redirect";
 import type { SessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -22,15 +23,9 @@ interface GoogleUserInfo {
 }
 
 function requestOrigin(req: NextRequest): string {
-    const url = new URL(req.url);
-    const proto =
-        req.headers.get("x-forwarded-proto")?.split(",")[0].trim() ||
-        url.protocol.replace(":", "");
-    const host =
-        req.headers.get("x-forwarded-host")?.split(",")[0].trim() ||
-        req.headers.get("host") ||
-        url.host;
-    return `${proto}://${host}`;
+    // req.url already carries the public host on Cloudflare and in local dev.
+    // X-Forwarded-Host / -Proto are NOT trusted: any client can send them.
+    return new URL(req.url).origin;
 }
 
 /**
@@ -131,8 +126,9 @@ export async function GET(req: NextRequest) {
             return redirectToLogin("google_email_unverified");
         }
 
-        // 3. Link or create the database user. Auth must still succeed if the
-        //    database is temporarily unavailable, but a banned user is refused.
+        // 3. Link or create the database user. If the database can't be
+        //    reached the ban check can't run either, so sign-in is refused
+        //    (fail closed) rather than letting a banned account through.
         let dbUser = null;
         try {
             dbUser = await getUserByEmail(profile.email);
@@ -151,6 +147,7 @@ export async function GET(req: NextRequest) {
             }
         } catch (dbError) {
             console.error("[google-auth] database sync failed:", dbError);
+            return redirectToLogin("google_callback", "database_unavailable");
         }
 
         const user: SessionUser = {
@@ -165,10 +162,7 @@ export async function GET(req: NextRequest) {
         };
 
         // 4. Redirect back into the app with the session cookie set.
-        const target =
-            callbackUrl.startsWith("/") && !callbackUrl.startsWith("//")
-                ? callbackUrl
-                : "/";
+        const target = safeRelativePath(callbackUrl);
         const res = NextResponse.redirect(new URL(target, origin));
         await setSessionOnResponse(res, user, secure);
 

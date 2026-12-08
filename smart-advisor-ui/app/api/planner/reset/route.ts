@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session-server";
 import { prisma } from "@/lib/prisma";
 import { resolveAuthenticatedUser } from "@/lib/resolve-user";
+import { collectGoogleEventIds, deleteGoogleEvents } from "@/lib/google-calendar-cleanup";
 
 export async function DELETE(_req: NextRequest) {
     const session = await getSession();
@@ -10,6 +11,8 @@ export async function DELETE(_req: NextRequest) {
     try {
         const user = await resolveAuthenticatedUser(session);
         if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
+
+        const googleEventIds = await collectGoogleEventIds({ user_id: user.id });
 
         // Wipe planner-derived data so all planner widgets reflect fresh state.
         const [calendarEvents, quests, studySessions, semesters, gpaHistory] = await prisma.$transaction([
@@ -29,6 +32,9 @@ export async function DELETE(_req: NextRequest) {
                 }
             })
         ]);
+
+        // The synced events would otherwise stay in Google Calendar forever.
+        await deleteGoogleEvents(user.id, googleEventIds);
 
         return NextResponse.json(
             {

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, Sparkles, Brain, ShieldCheck, Cpu, Info, MessageSquare, Zap } from "lucide-react";
 import type { Metadata } from "next";
+import { getSiteSettings } from "@/lib/settings-server";
 import Image from "next/image";
 
 export const metadata: Metadata = {
@@ -11,7 +12,11 @@ export const metadata: Metadata = {
     },
 };
 
-export default function AITransparencyPage() {
+// Contact email comes from the admin Settings.
+export const dynamic = "force-dynamic";
+
+export default async function AITransparencyPage() {
+    const email = (await getSiteSettings()).content.contactEmail;
     return (
         <div className="min-h-screen bg-[#edf1f6] text-[#222d32] selection:bg-[#dc4835]/20 font-sans">
             <div className="fixed inset-0 z-0 opacity-20 pointer-events-none mesh-gradient" />
@@ -124,8 +129,8 @@ export default function AITransparencyPage() {
                     <footer className="pt-12 border-t border-[#dde3ec]">
                         <p className="text-sm">
                             If you have questions about our use of AI or need further clarification, please contact us at{" "}
-                            <a href="mailto:omarmubaidincs@gmail.com" className="text-[#dc4835] hover:text-[#c03d2e] font-bold transition-colors">
-                                omarmubaidincs@gmail.com
+                            <a href={`mailto:${email}`} className="text-[#dc4835] hover:text-[#c03d2e] font-bold transition-colors">
+                                {email}
                             </a>
                         </p>
                     </footer>

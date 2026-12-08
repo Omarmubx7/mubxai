@@ -1,4 +1,5 @@
 import type { PrerequisiteLogicRules } from "@/types";
+import { matchPlanCode } from "@/lib/course-code";
 import type { PrereqCourseRef, PrereqExpr, PrereqGateExpr } from "./types";
 
 const TOKEN_PAREN_OPEN = "(";
@@ -215,7 +216,9 @@ class PrereqParser {
  */
 export function parsePrerequisite(
     raw: string | undefined | null,
-    rules?: PrerequisiteLogicRules
+    rules?: PrerequisiteLogicRules,
+    /** The plan's own codes: "102111" is then read as the plan's "00102111", as the tracker does. */
+    planCodes?: { has(code: string): boolean }
 ): PrereqExpr | null {
     if (!raw || !raw.trim()) return null;
 
@@ -228,7 +231,13 @@ export function parsePrerequisite(
     const expr = parser.parse();
 
     // Apply code normalisation rules to every course leaf.
-    return expr ? mapCourses(expr, (code) => normalizeCode(code, rules)) : null;
+    return expr
+        ? mapCourses(expr, (code) => {
+            const normalized = normalizeCode(code, rules);
+            if (!planCodes) return normalized;
+            return matchPlanCode(normalized, planCodes, rules?.stripping?.target_length) ?? normalized;
+        })
+        : null;
 }
 
 function mapCourses(expr: PrereqExpr, fn: (code: string) => string): PrereqExpr {

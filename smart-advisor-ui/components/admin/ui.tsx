@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode, InputHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { ReactNode, InputHTMLAttributes, TextareaHTMLAttributes, SelectHTMLAttributes } from "react";
+import { ChevronDown } from "lucide-react";
 
 /* ── Card ─────────────────────────────────────────────────────────── */
 
@@ -68,6 +69,53 @@ export function TextInput(props: Readonly<InputHTMLAttributes<HTMLInputElement>>
 
 export function TextArea(props: Readonly<TextareaHTMLAttributes<HTMLTextAreaElement>>) {
     return <textarea {...props} className={`${inputClasses} ${props.className ?? ""}`} />;
+}
+
+/* ── Select (dropdown) ────────────────────────────────────────────── */
+
+export type SelectOption = { value: string; label: string };
+
+/**
+ * Dropdown in the same style as TextInput. A current value that isn't in
+ * `options` is still listed (marked "current"), so opening a record never
+ * silently changes or drops a value.
+ */
+export function Select({
+    value,
+    onValueChange,
+    options,
+    placeholder,
+    className = "",
+    ...rest
+}: Readonly<
+    Omit<SelectHTMLAttributes<HTMLSelectElement>, "value" | "onChange"> & {
+        value: string;
+        onValueChange: (value: string) => void;
+        options: ReadonlyArray<SelectOption | string>;
+        /** Adds an empty first option with this text. */
+        placeholder?: string;
+    }
+>) {
+    const list = options.map((o) => (typeof o === "string" ? { value: o, label: o } : o));
+    const known = value === "" || list.some((o) => o.value === value);
+    return (
+        <span className={`relative block ${className}`}>
+            <select
+                data-chevron="own"
+                {...rest}
+                value={value}
+                onChange={(e) => onValueChange(e.target.value)}
+                className={`${inputClasses} appearance-none pr-8 disabled:cursor-not-allowed disabled:opacity-60`}
+            >
+                {placeholder !== undefined && <option value="">{placeholder}</option>}
+                {!known && <option value={value}>{value} (current)</option>}
+                {list.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+            </select>
+            <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5a6472]" />
+        </span>
+    );
 }
 
 /* ── Toggle ───────────────────────────────────────────────────────── */

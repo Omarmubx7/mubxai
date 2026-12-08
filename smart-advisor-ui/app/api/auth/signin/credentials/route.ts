@@ -41,10 +41,6 @@ export async function POST(req: NextRequest) {
 
     const existing = await getUserByStudentId(student_id);
 
-    if (existing?.role === "banned") {
-      return NextResponse.json({ error: "Account is banned" }, { status: 403 });
-    }
-
     let user;
 
     if (isClaiming) {
@@ -65,6 +61,11 @@ export async function POST(req: NextRequest) {
       const isValid = await bcrypt.compare(password, existing.password_hash);
       if (!isValid) {
         return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+      }
+
+      // Only reveal the ban to someone who proved they own the account.
+      if (existing.role === "banned") {
+        return NextResponse.json({ error: "Account is banned" }, { status: 403 });
       }
 
       user = existing;
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest) {
       message: isClaiming
         ? `Student ${user.student_id} claimed their account`
         : `Student ${user.student_id} logged in via credentials`,
-      details: { student_id: user.student_id, email: user.email, name: user.name },
+      details: { student_id: user.student_id }, // no email/name in logs
       event_kind: isClaiming ? "register" : "login",
       target_id: user.student_id || String(user.id),
     }).catch(() => {});

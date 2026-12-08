@@ -3,9 +3,7 @@ import { getAllStudents, initDB } from '@/lib/database';
 import { getAIUsageStats } from '@/lib/ai-logger';
 import { prisma } from '@/lib/prisma';
 import { requireAdmin } from '@/lib/admin-auth';
-import curriculumData from '@/public/data/curriculum.json';
-import curriculumRulesData from '@/public/data/curriculum_rules.json';
-import curriculum2008Data from '@/public/data/curriculum-2008.json';
+import { getContent } from '@/lib/content-server';
 import { PLAN_2008_SUFFIX, progressKey } from '@/lib/study-plan';
 
 export const dynamic = 'force-dynamic';
@@ -46,22 +44,8 @@ interface CurriculumRules {
     degree_types: Record<string, { major_keys: string[]; total_credits: number }>;
 }
 
-let courseCache: Map<string, CourseEntry> | null = null;
 
 type ProgressRow = { student_id: string; major: string; completed: string };
-type RecentActivityRow = {
-    type: string;
-    student_id: string;
-    ip: string;
-    userAgent: string;
-    vendor?: string;
-    model?: string;
-    os: string;
-    browser: string;
-    detail: string;
-    time: string;
-};
-
 type AdminLogRow = {
     id: number;
     type: string;
@@ -74,8 +58,6 @@ type AdminLogRow = {
 };
 
 async function getCourseMap(): Promise<Map<string, CourseEntry>> {
-    if (courseCache) return courseCache;
-
     const map = new Map<string, CourseEntry>();
 
     const extractCourses = (obj: unknown, target: Map<string, CourseEntry>) => {
@@ -95,20 +77,22 @@ async function getCourseMap(): Promise<Map<string, CourseEntry>> {
     };
 
     try {
-        const json = curriculumData as { shared: unknown; majors: unknown };
+        const [json, curriculum2008Data] = await Promise.all([
+            getContent<{ shared: unknown; majors: unknown }>('curriculum.legacy'),
+            getContent<{ majors: unknown }>('curriculum.2008'),
+        ]);
         extractCourses(json.shared, map);
         extractCourses(json.majors, map);
 
         // 2008 study plans: only add codes the legacy catalog does not have,
         // so legacy entries stay exactly as before.
         const plan2008 = new Map<string, CourseEntry>();
-        extractCourses((curriculum2008Data as { majors: unknown }).majors, plan2008);
+        extractCourses(curriculum2008Data.majors, plan2008);
         for (const [code, entry] of plan2008) if (!map.has(code)) map.set(code, entry);
     } catch (e) {
         console.error('Failed to load course map for stats:', e);
     }
 
-    courseCache = map;
     return map;
 }
 
@@ -157,14 +141,20 @@ function countCohorts(profiles: ProfileCohortRow[]) {
     return counts;
 }
 
-async function loadCurriculumRules(): Promise<CurriculumRules> {
-    return curriculumRulesData as unknown as CurriculumRules;
+type RulesWith2008 = CurriculumRules & { plan2008Majors: Record<string, { total_credits: number }> };
+
+async function loadCurriculumRules(): Promise<RulesWith2008> {
+    const [rules, plan2008] = await Promise.all([
+        getContent<CurriculumRules>('curriculum.rules'),
+        getContent<{ majors: Record<string, { total_credits: number }> }>('curriculum.2008'),
+    ]);
+    return { ...rules, plan2008Majors: plan2008.majors ?? {} };
 }
 
-function getMajorTotalCredits(rulesJson: CurriculumRules, majorKey: string) {
+function getMajorTotalCredits(rulesJson: RulesWith2008, majorKey: string) {
     if (majorKey.endsWith(PLAN_2008_SUFFIX)) {
         const base = majorKey.slice(0, -PLAN_2008_SUFFIX.length);
-        const m = (curriculum2008Data as unknown as { majors: Record<string, { total_credits: number }> }).majors[base];
+        const m = rulesJson.plan2008Majors[base];
         if (m) return m.total_credits;
     }
     for (const type in rulesJson.degree_types) {
@@ -215,7 +205,7 @@ function buildProgressLookup(
 function summarizeStudents(
     students: { student_id: string; major: string; count: number }[],
     studentCHMap: Map<string, number>,
-    rulesJson: CurriculumRules
+    rulesJson: RulesWith2008
 ) {
     const majorCounts: Record<string, number> = {};
     const progressDistribution: Record<string, number> = {
@@ -273,7 +263,7 @@ function buildAcademicStats(
     students: { student_id: string; major: string; count: number }[],
     courseMap: Map<string, CourseEntry>,
     progressRows: ProgressRow[],
-    rulesJson: CurriculumRules
+    rulesJson: RulesWith2008
 ) {
     const { courseCounts, studentCHMap, totalRealCreditHours } = buildProgressLookup(progressRows, courseMap);
     const { majorCounts, progressDistribution, totalCompletedCourses, totalWeightedProgress, studentRealCH } = summarizeStudents(students, studentCHMap, rulesJson);
@@ -290,124 +280,6 @@ function buildAcademicStats(
         topCourses: buildTopCourses(courseCounts, courseMap),
         studentRealCH,
     };
-}
-
-async function loadTrafficByDay() {
-    try {
-        const rows = await prisma.$queryRaw<{ day: Date; count: bigint }[]>`
-            SELECT DATE(visited_at) as day, COUNT(*) as count
-            FROM visitor_logs
-            WHERE visited_at >= NOW() - INTERVAL '30 days'
-            GROUP BY DATE(visited_at)
-            ORDER BY day ASC
-        `;
-        return rows.map(r => ({
-            date: String(r.day).slice(0, 10),
-            count: Number(r.count),
-        }));
-    } catch {
-        return [];
-    }
-}
-
-async function loadDeviceBreakdown() {
-    try {
-        const rows = await prisma.$queryRaw<{ os: string; browser: string; count: bigint }[]>`
-            SELECT
-                COALESCE(os_name, 'Unknown') as os,
-                COALESCE(browser_name, 'Unknown') as browser,
-                COUNT(*) as count
-            FROM visitor_logs
-            GROUP BY os_name, browser_name
-            ORDER BY count DESC
-        `;
-        const deviceBreakdown = rows.map(r => ({
-            os: String(r.os),
-            browser: String(r.browser),
-            count: Number(r.count),
-        }));
-
-        const totalRows = await prisma.$queryRaw<{ total: bigint }[]>`SELECT COUNT(*) as total FROM visitor_logs`;
-        const totalVisitors = Number(totalRows[0]?.total ?? 0);
-
-        return { deviceBreakdown, totalVisitors };
-    } catch {
-        return { deviceBreakdown: [], totalVisitors: 0 };
-    }
-}
-
-async function loadRecentActivity() {
-    try {
-        const visitRows = await prisma.$queryRaw<{ student_id: string | null; ip_address: string | null; user_agent: string | null; device_vendor: string | null; device_model: string | null; os_name: string | null; os_version: string | null; browser_name: string | null; visited_at: Date }[]>`
-            SELECT student_id, ip_address, user_agent, device_vendor, device_model, os_name, os_version, browser_name, visited_at
-            FROM visitor_logs
-            ORDER BY visited_at DESC
-            LIMIT 50
-        `;
-
-        const recentActivity: RecentActivityRow[] = [];
-        for (const row of visitRows) {
-            recentActivity.push({
-                type: 'visit',
-                student_id: row.student_id || 'Anonymous',
-                ip: row.ip_address || 'Unknown',
-                userAgent: row.user_agent || 'Unknown',
-                vendor: row.device_vendor ?? undefined,
-                model: row.device_model ?? undefined,
-                os: `${row.os_name || 'Unknown'} ${row.os_version || ''}`.trim(),
-                browser: row.browser_name || 'Unknown',
-                detail: `Visited from ${row.device_model || row.os_name || 'Unknown'}`,
-                time: String(row.visited_at),
-            });
-        }
-
-        return recentActivity.toSorted((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime()).slice(0, 50);
-    } catch {
-        return [];
-    }
-}
-
-async function loadHeatmap() {
-    try {
-        const rows = await prisma.$queryRaw<{ day: number; hour: number; count: bigint }[]>`
-            SELECT
-                EXTRACT(DOW FROM visited_at)::int as day,
-                EXTRACT(HOUR FROM visited_at)::int as hour,
-                COUNT(*) as count
-            FROM visitor_logs
-            GROUP BY day, hour
-            ORDER BY day, hour
-        `;
-        return rows.map(r => ({
-            day: Number(r.day),
-            hour: Number(r.hour),
-            count: Number(r.count),
-        }));
-    } catch {
-        return [];
-    }
-}
-
-async function loadWeekComparison() {
-    try {
-        const tw = await prisma.$queryRaw<{ count: bigint }[]>`
-            SELECT COUNT(*) as count FROM visitor_logs
-            WHERE visited_at >= DATE_TRUNC('week', NOW())
-        `;
-
-        const lw = await prisma.$queryRaw<{ count: bigint }[]>`
-            SELECT COUNT(*) as count FROM visitor_logs
-            WHERE visited_at >= DATE_TRUNC('week', NOW()) - INTERVAL '7 days'
-            AND visited_at < DATE_TRUNC('week', NOW())
-        `;
-
-        return {
-            thisWeekVisits: Number(tw[0]?.count ?? 0),
-            lastWeekVisits: Number(lw[0]?.count ?? 0),
-        };
-    } catch {
-        return { thisWeekVisits: 0, lastWeekVisits: 0 };
-    }
 }
 
 async function loadAcademicAverages() {
@@ -481,16 +353,11 @@ async function loadAiUsage() {
 
 async function buildStatsPayload(): Promise<StatsCacheEntry> {
     await initDB();
-    const [allStudents, courseMap, allProgressRows, rulesJson, trafficByDay, deviceStats, recentActivity, heatmap, weekComparison, averages, adminLogs, aiUsage, profileCohorts] = await Promise.all([
+    const [allStudents, courseMap, allProgressRows, rulesJson, averages, adminLogs, aiUsage, profileCohorts] = await Promise.all([
         getAllStudents(),
         getCourseMap(),
         loadProgressRows(),
         loadCurriculumRules(),
-        loadTrafficByDay(),
-        loadDeviceBreakdown(),
-        loadRecentActivity(),
-        loadHeatmap(),
-        loadWeekComparison(),
         loadAcademicAverages(),
         loadAdminLogs(),
         loadAiUsage(),
@@ -503,23 +370,16 @@ async function buildStatsPayload(): Promise<StatsCacheEntry> {
 
     const body = JSON.stringify({
         totalStudents: academic.totalStudents,
-        totalVisitors: deviceStats.totalVisitors,
         totalCompletedCourses: academic.totalCompletedCourses,
         avgCoursesCompleted: academic.avgCoursesCompleted,
         avgCreditHours: academic.avgCreditHours,
         avgWeightedProgress: academic.avgWeightedProgress,
         avgCgpa: averages.avgCgpa,
         avgStudyHours: averages.avgStudyHours,
-        thisWeekVisits: weekComparison.thisWeekVisits,
-        lastWeekVisits: weekComparison.lastWeekVisits,
         majorCounts: academic.majorCounts,
         cohortCounts: countCohorts(profileCohorts),
         progressDistribution: academic.progressDistribution,
         topCourses: academic.topCourses,
-        trafficByDay,
-        deviceBreakdown: deviceStats.deviceBreakdown,
-        recentActivity,
-        heatmap,
         students: academic.studentRealCH,
         studentData: academic.studentRealCH,
         adminLogs,

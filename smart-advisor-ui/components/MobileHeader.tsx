@@ -32,7 +32,7 @@ export default function MobileHeader({ title, showBack = false, backHref }: Read
 
     // Only show on small screens
     return (
-        <div className="sm:hidden fixed top-0 left-0 right-0 z-60 bg-white/90 backdrop-blur-xl border-b border-[#dde3ec] shadow-xs" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+        <div className="sm:hidden fixed top-[var(--announce-h,0px)] left-0 right-0 z-60 bg-white/90 backdrop-blur-xl border-b border-[#dde3ec] shadow-xs" style={{ paddingTop: "env(safe-area-inset-top)" }}>
             <div className="px-4 py-3 flex items-center gap-3">
                 {showBack && (
                     <button

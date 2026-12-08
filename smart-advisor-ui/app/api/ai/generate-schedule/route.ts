@@ -3,8 +3,9 @@ import { getSession } from "@/lib/session-server";
 import { getStudySchedule } from "@/lib/groq";
 import { logAIUsage } from "@/lib/ai-logger";
 import { prisma } from "@/lib/prisma";
-import { checkDailyAiUsageLimit } from "@/lib/ai-usage-limit";
+import { reserveDailyAiUse, releaseAiReservation } from "@/lib/ai-usage-limit";
 import { resolveAuthenticatedUser } from "@/lib/resolve-user";
+import { featureOff } from "@/lib/features-server";
 
 type ScheduleCourse = {
     code: string;
@@ -297,6 +298,8 @@ async function handleScheduleRequest(request: NextRequest, userId: number, start
 }
 
 export async function POST(request: NextRequest) {
+    const featureGate = await featureOff("ai");
+    if (featureGate) return featureGate;
     const session = await getSession();
     if (!session) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -307,11 +310,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const quota = await checkDailyAiUsageLimit(user.id, 'generate-schedule', 2, user.email || undefined);
+    // Take a slot before calling the model, so parallel clicks can't all pass.
+    const quota = await reserveDailyAiUse(user.id, 'generate-schedule', user.email || undefined);
     if (!quota.allowed) {
         return NextResponse.json({
             error: "Daily AI limit reached",
-            details: "You can use AI 2 times per 24 hours. Try again after the timer resets.",
+            details: quota.limit > 0
+                ? `You can use AI ${quota.limit} time${quota.limit === 1 ? "" : "s"} per day. Try again after the timer resets.`
+                : "AI usage can't be checked right now. Please try again in a few minutes.",
             limit: quota.limit,
             usedToday: quota.usedToday,
             remaining: quota.remaining,
@@ -319,5 +325,9 @@ export async function POST(request: NextRequest) {
         }, { status: 429 });
     }
 
-    return handleScheduleRequest(request, user.id, Date.now());
+    try {
+        return await handleScheduleRequest(request, user.id, Date.now());
+    } finally {
+        await releaseAiReservation(quota.reservationId);
+    }
 }

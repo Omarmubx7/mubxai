@@ -2,8 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from "@/lib/session-server";
 import { prisma } from "@/lib/prisma";
 import { resolveAuthenticatedUser } from "@/lib/resolve-user";
+import { ammanDayKey, dayKeyToDbDate } from "@/lib/amman-day";
+import { featureOff } from "@/lib/features-server";
 
 export async function GET(_req: NextRequest) {
+    const featureGate = await featureOff("gamification");
+    if (featureGate) return featureGate;
     const session = await getSession();
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -22,14 +26,18 @@ export async function GET(_req: NextRequest) {
 
         // If no profile exists, create a default one
         if (!profile) {
-            profile = await prisma.gamificationProfile.create({
-                data: {
+            // upsert: two first visits at once must not crash on the unique user_id.
+            profile = await prisma.gamificationProfile.upsert({
+                where: { user_id: user.id },
+                update: {},
+                create: {
                     user_id: user.id,
                     xp: 10,
                     level: 1,
                     current_streak_days: 0,
                     longest_streak_days: 0,
-                    last_activity_date: new Date()
+                    // The welcome +10 is today's daily reward (an Amman day).
+                    last_activity_date: dayKeyToDbDate(ammanDayKey(new Date()))
                 }
             });
         }

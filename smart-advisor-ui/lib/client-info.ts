@@ -5,7 +5,8 @@ import { VisitorLog } from './database';
 export async function getClientInfo(): Promise<VisitorLog> {
     try {
         const headersList = await headers();
-        const ip = headersList.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
+        // On Cloudflare, cf-connecting-ip is set by the edge; x-forwarded-for can be supplied by the client.
+        const ip = headersList.get('cf-connecting-ip')?.trim() || headersList.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
         const userAgent = headersList.get('user-agent') || '';
 
         // Parse User Agent

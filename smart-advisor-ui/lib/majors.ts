@@ -1,20 +1,13 @@
 /**
- * Server-safe major metadata.
+ * Major metadata. Safe for client and server (no React, no server imports).
  *
- * This file intentionally has no "use client" directive and no React imports so
- * it can be used from `sitemap.ts`, metadata generators and static pages.
- * `lib/useMajor.ts` re-exports the same list for client components.
+ * MAJOR_LIST is the bundled DEFAULT. The live list is admin-editable (content
+ * item "majors"): servers read it with getMajors() (lib/content-server.ts),
+ * client components with useMajors() (components/SiteDataProvider.tsx).
  */
 
-export type MajorKey =
-  | "data_science"
-  | "computer_science"
-  | "cybersecurity"
-  | "game_design"
-  | "electrical_engineering"
-  | "energy_engineering"
-  | "industrial_engineering"
-  | "mechanical_engineering";
+/** A major's stable id, e.g. "computer_science". Saved progress is filed under it, so it never changes. */
+export type MajorKey = string;
 
 export interface Major {
   key: MajorKey;
@@ -22,8 +15,34 @@ export interface Major {
   description: string;
   icon: string;
   color: string;
-  school: "Engineering" | "Computing";
+  school: string;
+  /** Hidden majors aren't offered to new students; existing students keep working. */
+  hidden?: boolean;
 }
+
+/** Schools a major can belong to. */
+export const SCHOOLS = ["Computing", "Engineering"] as const;
+
+/**
+ * Card colours a major can use. The full class names must be written out here
+ * so the CSS build includes them; any other value is not allowed.
+ */
+export const MAJOR_COLORS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "from-blue-500 to-purple-600", label: "Blue → purple" },
+  { value: "from-emerald-500 to-teal-600", label: "Green → teal" },
+  { value: "from-orange-500 to-red-600", label: "Orange → red" },
+  { value: "from-pink-500 to-rose-600", label: "Pink → rose" },
+  { value: "from-yellow-400 to-amber-500", label: "Yellow → amber" },
+  { value: "from-lime-500 to-emerald-600", label: "Lime → green" },
+  { value: "from-slate-400 to-gray-500", label: "Slate → gray" },
+  { value: "from-blue-500 to-indigo-600", label: "Blue → indigo" },
+  { value: "from-cyan-500 to-blue-600", label: "Cyan → blue" },
+  { value: "from-violet-500 to-fuchsia-600", label: "Violet → fuchsia" },
+  { value: "from-red-500 to-orange-500", label: "Red → orange" },
+  { value: "from-teal-500 to-cyan-600", label: "Teal → cyan" },
+];
+
+export const MAJOR_KEY_PATTERN = /^[a-z][a-z0-9_]{1,40}$/;
 
 export const MAJOR_LIST: Major[] = [
   {
@@ -98,9 +117,19 @@ export function majorSlug(key: MajorKey): string {
 }
 
 /** Reverse of `majorSlug`; returns null for unknown slugs. */
-export function majorFromSlug(slug: string): Major | null {
+export function majorFromSlug(slug: string, list: readonly Major[] = MAJOR_LIST): Major | null {
   const normalized = slug.replaceAll("-", "_");
-  return MAJOR_LIST.find((major) => major.key === normalized) ?? null;
+  return list.find((major) => major.key === normalized) ?? null;
+}
+
+/** Majors offered to students (not hidden). */
+export function visibleMajors(list: readonly Major[]): Major[] {
+  return list.filter((m) => !m.hidden);
+}
+
+/** Display name of a major key (falls back to the key itself). */
+export function majorLabel(key: string, list: readonly Major[] = MAJOR_LIST): string {
+  return list.find((m) => m.key === key)?.label ?? key;
 }
 
 export const MAJOR_KEYS = MAJOR_LIST.map((major) => major.key);

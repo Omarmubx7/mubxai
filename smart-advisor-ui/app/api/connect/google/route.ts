@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/session-server";
 import { getBaseUrl } from "@/lib/env";
 import { encodeBase64UrlText, randomUrlSafeToken } from "@/lib/base64url";
+import { featureOff } from "@/lib/features-server";
 
 // GET /api/integrations/google-calendar - Generates an OAuth url to connect Calendar
 export async function GET(req: NextRequest): Promise<Response> {
+    const featureGate = await featureOff("googleCalendar");
+    if (featureGate) return featureGate;
     const session = await getSession();
 
     if (!session?.user) {

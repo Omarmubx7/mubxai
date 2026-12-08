@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
                 student_id: true,
                 role: true,
                 created_at: true,
+                student_profile: { select: { cohort: true, major: true } },
                 _count: { select: { resources: true, semesters: true, visitor_logs: true } },
             },
         });
