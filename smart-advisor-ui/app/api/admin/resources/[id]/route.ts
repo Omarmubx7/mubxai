@@ -29,8 +29,8 @@ export async function DELETE(
         // file_path) is NOT deleted.
         // Backup and delete together: if the backup can't be written, nothing
         // is deleted.
-        await prisma.$transaction([
-            prisma.adminLog.create({
+        await prisma.$transaction(async (tx) => [
+            await tx.adminLog.create({
                 data: {
                     type: 'resource_deleted',
                     message: `Admin deleted resource #${resource.id}: ${resource.title}`,
@@ -39,7 +39,7 @@ export async function DELETE(
                     target_id: String(resource.id),
                 },
             }),
-            prisma.resource.delete({ where: { id: resourceId } }),
+            await tx.resource.delete({ where: { id: resourceId } }),
         ]);
 
         return NextResponse.json({ ok: true, deleted: resource.title });

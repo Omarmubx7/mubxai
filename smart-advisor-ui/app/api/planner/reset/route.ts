@@ -15,13 +15,13 @@ export async function DELETE(_req: NextRequest) {
         const googleEventIds = await collectGoogleEventIds({ user_id: user.id });
 
         // Wipe planner-derived data so all planner widgets reflect fresh state.
-        const [calendarEvents, quests, studySessions, semesters, gpaHistory] = await prisma.$transaction([
-            prisma.calendarEvent.deleteMany({ where: { user_id: user.id } }),
-            prisma.quest.deleteMany({ where: { user_id: user.id } }),
-            prisma.studySession.deleteMany({ where: { user_id: user.id } }),
-            prisma.semester.deleteMany({ where: { user_id: user.id } }),
-            prisma.gPAHistory.deleteMany({ where: { user_id: user.id } }),
-            prisma.gamificationProfile.updateMany({
+        const [calendarEvents, quests, studySessions, semesters, gpaHistory] = await prisma.$transaction(async (tx) => [
+            await tx.calendarEvent.deleteMany({ where: { user_id: user.id } }),
+            await tx.quest.deleteMany({ where: { user_id: user.id } }),
+            await tx.studySession.deleteMany({ where: { user_id: user.id } }),
+            await tx.semester.deleteMany({ where: { user_id: user.id } }),
+            await tx.gPAHistory.deleteMany({ where: { user_id: user.id } }),
+            await tx.gamificationProfile.updateMany({
                 where: { user_id: user.id },
                 data: {
                     xp: 0,

@@ -22,12 +22,12 @@ export function isPassingGrade(letter: string | null | undefined): boolean {
 export async function revokeXP(userId: number, amount: number): Promise<void> {
     const xp = Math.floor(amount);
     if (xp <= 0) return;
-    await prisma.$transaction([
-        prisma.gamificationProfile.updateMany({
+    await prisma.$transaction(async (tx) => [
+        await tx.gamificationProfile.updateMany({
             where: { user_id: userId, xp: { gte: xp } },
             data: { xp: { decrement: xp } },
         }),
-        prisma.gamificationProfile.updateMany({
+        await tx.gamificationProfile.updateMany({
             where: { user_id: userId, xp: { lt: xp } },
             data: { xp: 0 },
         }),
